@@ -59,16 +59,27 @@ RUN wget https://github.com/mxve/plutonium-updater.rs/releases/latest/download/p
     tar -xzvf plutonium-updater.tar.gz && \
     rm plutonium-updater.tar.gz
 
-# IW4X_LAUNCHER_REF keys the layer cache on upstream's current release tag.
-# The URL is still resolved from releases/latest at build time, but without a
-# changing ARG the RUN's command string is constant, so BuildKit reuses this
-# layer indefinitely and the image can ship a launcher binary many releases
-# out of date. CI passes the resolved tag.
+# IW4X_LAUNCHER_REF keys the layer cache on upstream's current release tag:
+# without a changing ARG the RUN's command string is constant, so BuildKit
+# reuses this layer indefinitely and the image can ship a launcher binary many
+# releases out of date. CI passes the resolved tag.
+#
+# The download URL is built from the tag, not looked up through api.github.com.
+# An unauthenticated API call from a shared CI runner can be rate-limited into
+# an empty answer, which is what broke the 2026-12-07 build. With no build arg
+# (a local build), the tag comes from the releases/latest redirect, which is not
+# an API call. Asset names are launcher-<tag without v>-x86_64-linux-glibc.tar.xz.
 ARG IW4X_LAUNCHER_REF=latest
-RUN echo "upstream iw4x/launcher release: ${IW4X_LAUNCHER_REF}" && \
-    IW4X_URL=$(wget -qO- https://api.github.com/repos/iw4x/launcher/releases/latest \
-      | jq -r '.assets[] | select(.name | test("^launcher-.*linux-glibc\\.tar\\.xz$")) | .browser_download_url') && \
-    wget -O iw4x-launcher.tar.xz "$IW4X_URL" && \
+RUN set -eu; \
+    tag="${IW4X_LAUNCHER_REF}"; \
+    if [ "$tag" = latest ]; then \
+      tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/iw4x/launcher/releases/latest); \
+      tag="${tag##*/}"; \
+    fi; \
+    IW4X_URL="https://github.com/iw4x/launcher/releases/download/${tag}/launcher-${tag#v}-x86_64-linux-glibc.tar.xz"; \
+    echo "upstream iw4x/launcher release: ${tag} (${IW4X_URL})"; \
+    wget -q -O iw4x-launcher.tar.xz "$IW4X_URL" \
+      || { echo "iw4x launcher download failed: ${IW4X_URL}" >&2; exit 1; }; \
     mkdir -p iw4x-launcher-extract && \
     tar -xJf iw4x-launcher.tar.xz -C iw4x-launcher-extract && \
     BIN=$(find iw4x-launcher-extract -type f \( -name 'iw4x-launcher' -o -name 'launcher' \) | head -n1) && \
@@ -138,10 +149,20 @@ USER root
 RUN ln -s /home/plutainer/.plutainer/rcon-cli /usr/local/bin/rcon-cli
 USER plutainer
 
+# Which build this is, printed under the startup banner so a pasted `docker
+# logs` says what it came from. Last, because the revision changes on every
+# commit and would otherwise invalidate every layer after it.
+ARG PLUTAINER_VERSION=dev
+ARG PLUTAINER_REVISION=unknown
+LABEL org.opencontainers.image.version="${PLUTAINER_VERSION}" \
+      org.opencontainers.image.revision="${PLUTAINER_REVISION}" \
+      org.opencontainers.image.source="https://github.com/Ayymoss/Plutainer"
+RUN printf '%s\n%s\n' "${PLUTAINER_VERSION}" "${PLUTAINER_REVISION}" > VERSION
+
 # SIGKILL, unchanged. `docker stop` is instant and the Call of Duty engines lose
 # nothing by it. A SteamCMD game with world state to flush asks for SIGTERM in
 # its own compose service (stop_signal + stop_grace_period) — see
-# launch_game_graceful in scripts/lib/game-config.sh.
+# launch_game_graceful in scripts/lib/core.sh.
 STOPSIGNAL SIGKILL
 
 HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \

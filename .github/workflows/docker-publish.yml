@@ -119,6 +119,8 @@ jobs:
           platforms: ${{ matrix.platform }}
           build-args: |
             IW4X_LAUNCHER_REF=${{ steps.launcher_ref.outputs.ref }}
+            PLUTAINER_VERSION=${{ github.ref_name }}
+            PLUTAINER_REVISION=${{ github.sha }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
