@@ -48,14 +48,6 @@ echo "Brought to you by Ayymoss"
 plutainer_version_line
 echo
 
-# arm64 images end with v3. Said on every start, because it is the only
-# channel to the people it affects: the registry cannot say who pulls arm64.
-if [[ "$(uname -m)" == aarch64 ]]; then
-  echo "[WARN] arm64 images end with Plutainer v3. To stay on this release after that, pin" >&2
-  echo "[WARN]   image: ghcr.io/ayymoss/plutainer:v2-final" >&2
-  echo "[WARN] If you rely on arm64, say so at https://github.com/Ayymoss/Plutainer/issues" >&2
-fi
-
 plutainer_warn_settings
 
 # --- v1 deployment detection (combined env + volume) ---

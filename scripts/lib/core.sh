@@ -263,17 +263,11 @@ launch_game() {
 
 # As launch_game, but forwards SIGTERM to the game so it can shut down cleanly.
 #
-# Why this is separate rather than folded into launch_game: SIGKILL cannot be
-# trapped, so a game that must flush state on stop can only be served by the
-# container receiving SIGTERM — which means changing the image's STOPSIGNAL for
-# everything, or letting the one game that needs it ask for SIGTERM per service:
-#
-#     stop_signal: SIGTERM
-#     stop_grace_period: 90s
-#
-# The second costs one line in a compose file and changes nothing for the seven
-# CoD servers people are already running, so that is what we do. Without those
-# lines the container still stops correctly — instantly, without the clean save.
+# The image stops with SIGTERM under catatonit (see the Dockerfile). launch_game
+# sets no trap, so SIGTERM simply ends the script and the container with it:
+# the Call of Duty servers have nothing to save. This wrapper is for the games
+# that do: it backgrounds the child, traps TERM/INT, forwards the signal and
+# waits for the save.
 #
 # The hang case needs no code: docker sends SIGKILL itself once
 # stop_grace_period expires, so a game that ignores SIGTERM cannot wedge a stop.

@@ -43,16 +43,14 @@ After fixing it: `docker compose up -d` if you changed the compose file or `.env
 
 **Runtime crashes** — the game exits on its own. Plutainer waits **30 seconds**, then exits with the game's code, letting your `restart:` policy take over. That throttles a crash loop to roughly one restart per 30s instead of hammering.
 
-`STOPSIGNAL` is `SIGKILL`, so `docker stop` is instant. That is right for the Call of Duty engines, which have no state to flush.
+**Stopping.** `docker stop` sends `SIGTERM`, and what happens depends on the game:
 
-A game that *does* — a world to save — opts in per service, because `SIGKILL` cannot be trapped by anything:
+- **Call of Duty servers** stop at once (0.2–0.3 s measured), whether running, downloading an update, holding, or waiting out a crash. They have nothing to save.
+- **Games with a world to save** (the SteamCMD games and Nebula) get the signal forwarded, save, and exit. Docker kills them anyway when `stop_grace_period` runs out (10 s by default), so a hung server cannot wedge a stop. Give a large world more time with `stop_grace_period: 90s`.
 
-```yaml
-    stop_signal: SIGTERM
-    stop_grace_period: 90s
-```
+Nebula is sent `SIGINT`, its documented save-and-exit path, and Plutainer waits for its paired `_lastexit_.dsv` and `_lastexit_.server` files to settle before ending a Wine wrapper that is still stuck after saving.
 
-Plutainer then forwards the signal and waits. Nebula waits for its paired `_lastexit_.dsv` and `_lastexit_.server` files to settle before ending a Wine wrapper that remains stuck after saving. Docker sends `SIGKILL` itself when the grace period expires, so a server that ignores `SIGTERM` still cannot wedge a stop.
+A compose file that sets `stop_signal` keeps what it sets. `stop_signal: SIGTERM`, as v2 examples had, is now the default and does nothing extra.
 
 ## Auto-restarting unhealthy servers
 

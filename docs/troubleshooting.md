@@ -189,17 +189,9 @@ Three container-specific changes: passwords blanked, placeholder `rconWhitelistA
 
 ## Architecture
 
-### `PLUTAINER_GAME=iw4x` refuses to start on arm64
+### `no matching manifest for linux/arm64`
 
-Known and expected — upstream's launcher doesn't build for arm64 right now ([iw4x/launcher#76](https://github.com/iw4x/launcher/issues/76)). It resumes automatically when upstream is fixed. Everything except CoD4x works on arm64.
-
-### CoD4x refuses to start on arm64
-
-Permanent, not a bug: its server is a 32-bit x86 Linux binary and cannot execute on arm64.
-
-### A SteamCMD game refuses to start on arm64
-
-Expected: `SteamCMD is not present in this image`. Valve ships SteamCMD as x86_64 only, so every SteamCMD game (`7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`) needs the amd64 image.
+From v3 the image is amd64 only. On an arm64 host, pin `ghcr.io/ayymoss/plutainer:v2-final`, the last build published for arm64. It runs the Plutonium games and BOIII there. See [Games](games.md#architecture-support).
 
 ---
 
@@ -223,17 +215,13 @@ Check `PLUTAINER_STEAM_GSLT`. A token Steam rejects (a typo, revoked, or issued 
 
 ### My world wasn't saved when I stopped the container
 
-Add `stop_signal: SIGTERM` and `stop_grace_period: 90s` to that service. The image's default is `SIGKILL`, which is instant and right for the Call of Duty engines but gives a world-based game no chance to save. See [Healthcheck](healthcheck.md#restart-behaviour).
+Check the compose file for `stop_signal: SIGKILL`, which skips the save, and remove it. Otherwise the server needed longer than the 10-second default: set `stop_grace_period: 90s`. See [Healthcheck](healthcheck.md#restart-behaviour).
 
-For Nebula, the wrapper converts that stop request to SIGINT because Nebula documents Ctrl+C as its save-and-exit path. Its emergency fallback is the last autosave.
+For Nebula, Plutainer converts the stop request to SIGINT because Nebula documents Ctrl+C as its save-and-exit path. Its emergency fallback is the last autosave.
 
 ### The disk filled up
 
 The SteamCMD install lives in your app volume, not the image — 7DTD alone is ~17 GB. Point the volume somewhere with room; `app/runtime/steam/<game>/` is the large part, and it can be deleted and re-downloaded without losing worlds or configs.
-
-### `no matching manifest for linux/arm64`
-
-You pulled `:edge`, which is amd64-only. Use `:latest`. If `:latest` is also amd64-only, an arm64 build failed — check `docker manifest inspect ghcr.io/ayymoss/plutainer:latest`.
 
 ---
 

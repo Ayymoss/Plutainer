@@ -91,7 +91,7 @@ On a fresh volume, Plutainer creates a new game from `app/configs/nebulaGameDesc
 
 Nebula follows the current stable Thunderstore release by default. Set `PLUTAINER_NEBULA_VERSION=latest` explicitly for clarity, or pin an exact release such as `0.9.22`. Extra packages go in `PLUTAINER_NEBULA_MODS`, comma separated, using `Owner-Package`, `Owner-Package:latest`, or `Owner-Package:1.2.3`. `Owner/Package` is also accepted and is clearest when an owner name contains a hyphen. At each start, every `latest` package and its dependency graph is checked independently, so dependency-only updates are not missed. Exact top-level versions remain pinned. Removing a package from the list removes its Plutainer-managed plugin files and dependencies that nothing else needs; generated configs and manually installed, untracked plugins are left alone. `PLUTAINER_AUTO_UPDATE=false` skips all Thunderstore checks and requires an existing installation. Clients need the same multiplayer-relevant mods and versions.
 
-Nebula documents Ctrl+C as its save-and-exit path. Add `stop_signal: SIGTERM` and `stop_grace_period: 90s`; Plutainer catches the container signal, sends SIGINT to Wine, and waits for both `_lastexit_` files to settle. If Wine remains stuck after the durable save, Plutainer terminates that wrapper and exits the service cleanly. Without those compose settings Docker uses the image's default SIGKILL and the last autosave is the recovery point.
+Nebula documents Ctrl+C as its save-and-exit path. Add `stop_grace_period: 90s`; Plutainer catches the container's stop signal, sends SIGINT to Wine, and waits for both `_lastexit_` files to settle. If Wine remains stuck after the durable save, Plutainer terminates that wrapper and exits the service cleanly.
 
 ### The SteamCMD games (7DTD, CS2, L4D2, HL2:DM, Sandstorm)
 
@@ -103,16 +103,13 @@ These work differently enough from the Call of Duty families to be worth reading
 
 **Budget the disk, seriously.** CS2 is **67 GB** installed, 7DTD roughly 17 GB, L4D2 9.2 GB, HL2:DM about 6 GB, Sandstorm 4.7 GB. First start is almost entirely download, and CS2's will exceed the health check's five-minute grace period — the container shows `unhealthy` while it works, then recovers by itself. Watch `docker logs -f`, not `docker ps`.
 
-**They are amd64-only**, because SteamCMD ships x86_64 binaries only. The arm64 image refuses with an explanation rather than failing obscurely.
+**They need an x86_64 host**, because SteamCMD ships x86_64 binaries only.
 
-**Clean shutdown is opt-in, per service.** The image's stop signal is `SIGKILL`, which is right for the Call of Duty engines — they have nothing to flush. A game with world state does have something to lose, so ask for `SIGTERM` in your compose file:
+**They save on `docker stop`, with no compose setting.** The image stops containers with `SIGTERM`; Plutainer forwards it and waits for the server to save and exit (7DTD: 2.2 s, exit 0, save files written). Docker's default grace period is 10 seconds, after which it kills the server. A large world may need longer:
 
 ```yaml
-    stop_signal: SIGTERM
     stop_grace_period: 90s
 ```
-
-Plutainer then forwards the signal and waits for the server to save and exit. Measured on 7DTD: 3.5 s, exit code 0, save files written at stop. Without those two lines the container still stops correctly — instantly — just without the clean save. `stop_grace_period` is the hard limit either way: Docker sends `SIGKILL` itself when it expires, so a hung server cannot wedge a stop.
 
 #### 7 Days to Die (`7dtd`)
 
@@ -184,7 +181,7 @@ Give each server its own `ListenPort` when several share the host network. `rcon
 
 **Set `PLUTAINER_STEAM_GSLT`** to a Game Server Login Token for app `581320` (the game, not the server's `581330`) from <https://steamcommunity.com/dev/managegameservers>. Without one the server runs and accepts direct connections but is not listed. A token that Steam rejects is worse than none: the server starts and logs nothing unusual, but never answers queries, so it stays `unhealthy` and is not listed either (measured with a made-up token; removing it fixed both). Sandstorm also writes its full command line, token included, to its log and to `docker logs`; Plutainer masks its own copy of the command but cannot change the game's.
 
-**The server rewrites `Game.ini` when it shuts down cleanly.** Unreal writes its settings back from memory on exit. It writes through Plutainer's symlink, so `app/configs/Game.ini` keeps every value — but **ini comments do not survive**. This only happens on a graceful stop, i.e. with `stop_signal: SIGTERM` in your compose file (measured: exit 0, link intact, values and RCON password kept, comments gone). Bot counts are the usual edit:
+**The server rewrites `Game.ini` when it shuts down cleanly.** Unreal writes its settings back from memory on exit. It writes through Plutainer's symlink, so `app/configs/Game.ini` keeps every value — but **ini comments do not survive**. This happens on every `docker stop` (measured: exit 0, link intact, values and RCON password kept, comments gone). Keep notes somewhere other than `Game.ini`. Bot counts are the usual edit:
 
 ```ini
 [/Script/Insurgency.INSCoopMode]
@@ -291,16 +288,7 @@ Don't pass BOIII's own `-beta` flag through `PLUTAINER_EXTRA_ARGS`. It downloads
 
 ## Architecture support
 
-> **arm64 ends with v3.** v3 will publish `linux/amd64` only. The last v2 build stays available for arm64 as `ghcr.io/ayymoss/plutainer:v2-final`; pin it if you run arm64. If you rely on arm64, say so in an [issue](https://github.com/Ayymoss/Plutainer/issues).
-
-`linux/amd64` and `linux/arm64` are both published, with these qualifications:
-
-- **IW4x does not work on arm64.** Upstream publishes `x86_64` binaries only, so the arm64 image builds the launcher from source, and that build is currently broken ([iw4x/launcher#76](https://github.com/iw4x/launcher/issues/76)). It refuses to start and says why. It will work again automatically once upstream builds.
-- **CoD4x is amd64-only, permanently.** Its server is a 32-bit x86 Linux binary, which cannot execute on arm64 at all.
-- **The SteamCMD games are amd64-only.** SteamCMD ships x86_64 binaries only, so the arm64 image carries no copy of it and refuses with an explanation. It is a capability check, not an architecture check: the day an arm64 SteamCMD exists, this starts working with no code change.
-- **Nebula is tested on amd64.** The arm64 image can translate x86_64 Windows programs through Hangover, but the DSP/BepInEx combination remains best-effort until it has equivalent live coverage.
-
-Plutonium and BOIII work on both. If an arm64 build fails outright, `:latest` publishes amd64-only rather than being held back — check with `docker manifest inspect ghcr.io/ayymoss/plutainer:latest` before upgrading an arm64 host.
+From v3 the image is `linux/amd64` only. The last build that also ran on arm64 is `ghcr.io/ayymoss/plutainer:v2-final`; pin it on an arm64 host. On arm64 it runs Plutonium and BOIII only: IW4x's launcher has no arm64 build, CoD4x's server is a 32-bit x86 binary, SteamCMD ships x86_64 only, and Nebula was never tested there.
 
 ## Bundled configs
 

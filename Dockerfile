@@ -39,6 +39,7 @@ RUN pacman -Syu --noconfirm \
         unzip \
         findutils \
         procps-ng \
+        catatonit \
         ca-certificates \
     && pacman -Scc --noconfirm \
     && rm -rf /var/cache/pacman/pkg/*
@@ -159,13 +160,22 @@ LABEL org.opencontainers.image.version="${PLUTAINER_VERSION}" \
       org.opencontainers.image.source="https://github.com/Ayymoss/Plutainer"
 RUN printf '%s\n%s\n' "${PLUTAINER_VERSION}" "${PLUTAINER_REVISION}" > VERSION
 
-# SIGKILL, unchanged. `docker stop` is instant and the Call of Duty engines lose
-# nothing by it. A SteamCMD game with world state to flush asks for SIGTERM in
-# its own compose service (stop_signal + stop_grace_period) — see
-# launch_game_graceful in scripts/lib/core.sh.
-STOPSIGNAL SIGKILL
+# SIGTERM, with catatonit as PID 1 (v3; v2 used SIGKILL and asked world-based
+# games to set stop_signal in compose).
+#
+# Bash as PID 1 ignores an untrapped SIGTERM, and defers a trapped one until its
+# foreground child exits, so SIGTERM alone would make every Call of Duty stop
+# wait out the grace period. Under an init, bash is an ordinary process: with
+# no trap, SIGTERM kills it wherever it is (the game, an updater, a 67 GB
+# SteamCMD download, a hold, the 30s restart throttle), catatonit exits with it
+# and the kernel ends the rest of the container. Kill-and-forget, as before.
+# The games with state to save (launch_game_graceful) trap SIGTERM and forward
+# it to the game, so they save without any compose setting. catatonit signals
+# only its direct child, never the process group: Nebula must get SIGINT from
+# its wrapper, not a SIGTERM straight to Wine.
+STOPSIGNAL SIGTERM
 
 HEALTHCHECK --interval=1m --timeout=10s --start-period=5m --retries=3 \
   CMD ./healthcheck.sh
 
-ENTRYPOINT ["./entrypoint.sh"]
+ENTRYPOINT ["/usr/bin/catatonit", "--", "./entrypoint.sh"]

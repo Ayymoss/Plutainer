@@ -191,7 +191,6 @@ services:
     # The image stops with SIGKILL, which is right for the CoD engines but would
     # cost 7DTD its world save. Ask for SIGTERM and give it time to finish.
     # Docker still force-kills once the grace period expires.
-    stop_signal: SIGTERM
     stop_grace_period: 90s
     ports:
       - "26900:26900/tcp"
@@ -218,7 +217,6 @@ services:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: cs2-1
     restart: unless-stopped
-    stop_signal: SIGTERM
     stop_grace_period: 30s
     ports:
       - "27019:27019/udp"
@@ -245,7 +243,6 @@ services:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: l4d2-1
     restart: unless-stopped
-    stop_signal: SIGTERM
     stop_grace_period: 30s
     ports:
       - "27015:27015/udp"
@@ -264,7 +261,6 @@ services:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: hl2dm-1
     restart: unless-stopped
-    stop_signal: SIGTERM
     stop_grace_period: 30s
     ports:
       - "27018:27018/udp"
@@ -287,7 +283,6 @@ services:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: sandstorm-1
     restart: unless-stopped
-    stop_signal: SIGTERM
     stop_grace_period: 30s
     ports:
       - "27102:27102/udp"
@@ -314,7 +309,6 @@ services:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: nebula-1
     restart: unless-stopped
-    stop_signal: SIGTERM
     stop_grace_period: 90s
     ports:
       - "8469:8469/tcp"

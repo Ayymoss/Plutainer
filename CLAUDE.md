@@ -49,33 +49,25 @@ There are no automated tests or linters. The CI pipeline (`.github/workflows/doc
 
 ## Tags
 
-`main` is v2 and publishes every tag; the `v2-layout` branch no longer exists.
+`main` is v3.
 
-- `:latest` and `:v2` — built from `main`, multi-arch, identical content. `:v2` exists so existing compose files keep working.
-- `:edge` — **amd64 only**, pushed from the amd64 build job without waiting on arm64. For iterative testing; pulling it on arm64 fails with a platform mismatch.
-- `:sha-<short>` on every build, `:<tag>` on releases, `:pr-<n>` on PRs.
+- `:latest` and `:v3`: built from `main`, amd64 only.
+- `:v2` and `:v2-final`: frozen at the last v2 build, multi-arch (amd64 + arm64). Neither ever moves again; the workflow must not tag `v2`.
+- `:sha-<short>` on every build, `:<tag>` on releases. No `:edge`, no `:pr-<n>`, no schedule.
 
-Tag logic lives in `metadata-action` in the `merge` job.
+Tag logic lives in `metadata-action` in the single `publish` job. The `production` environment gates the whole job, so a push waits for approval before spending runner minutes; minutes are limited and shared with the owner's other projects, which is also why there is no PR build.
 
 ## Architecture support
 
-amd64 is required. **arm64 is best-effort** (`optional: true` + `continue-on-error` in the build matrix): if it fails, amd64 still publishes and `merge` emits a `::warning::` and job-summary note. Only a missing *amd64* digest blocks a publish.
+amd64 only, from v3. arm64 was removed at the v3 boundary: it was a second Dockerfile on a different base (Debian + Hangover), never tested, and ran only 8 of 15 game tags (Plutonium and BOIII). arm64 users stay on `:v2-final`.
 
-`iw4x/launcher` publishes `x86_64` binaries only, so `Dockerfile` downloads the prebuilt binary while `Dockerfile.arm64` compiles it, and the build2 toolchain, from source. `cpp-builder` exists solely for that; everything else arm64 needs (Wine, `plutonium-updater`, the BOIII path) builds fine.
+The capability checks stay even though every image now has every binary: the `cod_update_iw4x` hook tests `-x` on the launcher, `steamentry.sh` on `steamcmd.sh`, and the CoD4x hook on its binary, each holding with an explanation if absent. They cost nothing and still catch a broken image.
 
-**Current state: iw4x does not work on arm64.** The source build fails and the image ships `/home/plutainer/.plutainer/iw4x-launcher.unavailable` instead of the binary. Plutonium (t4/t5/t6/iw5) and BOIII are unaffected on both architectures. Background: iw4x/launcher#76.
+**cod4x needs x86**: upstream's native Linux server is a 32-bit x86 ELF.
 
-**cod4x is amd64-only by nature**, not by build failure: upstream's native Linux server is a 32-bit x86 ELF, which cannot execute on arm64 at all. The `cod_update_cod4x` hook refuses with an explanation.
+**`IW4X_LAUNCHER_REF` is load-bearing — do not remove it.** The Dockerfile fetches the launcher inside a `RUN`, so the layer cache key never changes on its own and upstream changes stay invisible until eviction. CI resolves the upstream release tag and passes it to key the cache. The download URL is also built from that tag (`launcher-<tag without v>-x86_64-linux-glibc.tar.xz`), never looked up through `api.github.com` inside the build: an unauthenticated API call from a shared runner was rate-limited into an empty answer and broke the 2026-12-07 build. With no build arg (a local build) the tag comes from the `releases/latest` redirect, which is not an API call.
 
-**The SteamCMD family is amd64-only**: Valve ships SteamCMD as x86_64 binaries only, so `Dockerfile.arm64` does not install it. `steamentry.sh` tests `-x` on `steamcmd.sh` and `hold_indefinitely`s if absent — a capability check, not an arch check, so the family starts working on arm64 the day an arm64 SteamCMD exists, with no code change.
-
-**The Nebula family is tested on amd64 and best-effort on arm64.** It runs the supplied x86_64 Windows DSP client through Wine and overlays BepInEx/Nebula from Thunderstore. Hangover should translate the same client on arm64, but that combination does not yet have equivalent live coverage.
-
-**Degradation.** `Dockerfile.arm64` lets the launcher build fail, writing the `.unavailable` marker in its place. Stage 3 copies `/out/` as a **directory**, not a file — a file `COPY` of a missing path aborts the build, which is the coupling being avoided; the marker also keeps the directory non-empty. The `cod_update_iw4x` hook tests `-x` on the binary and `hold_indefinitely`s if absent. That is a capability check, not an arch check, so iw4x starts working again as soon as an image ships a binary, with no code change.
-
-**`IW4X_LAUNCHER_REF` is load-bearing — do not remove it.** Both Dockerfiles fetch the launcher inside a `RUN`, so the layer cache key never changes on its own and upstream changes stay invisible until eviction. CI resolves the upstream ref (release tag for amd64, commit SHA for arm64) and passes it to key the cache. On amd64 the download URL is also built from that tag (`launcher-<tag without v>-x86_64-linux-glibc.tar.xz`), never looked up through `api.github.com` inside the build: an unauthenticated API call from a shared runner was rate-limited into an empty answer and broke the 2026-12-07 build. With no build arg (a local build) the tag comes from the `releases/latest` redirect, which is not an API call. This matters most on arm64, where the `|| { … }` fallback makes the step exit 0 on failure, so a failed build caches as a success and would keep shipping the marker indefinitely.
-
-**Both Dockerfiles carry their own seed-configs block — keep them in sync.** Both are now a single `COPY seed-configs/`; the files are vendored (see below), not fetched at build time.
+Seed configs are a single `COPY seed-configs/`; the files are vendored (see below), not fetched at build time.
 
 ## Architecture
 
@@ -359,15 +351,12 @@ Two distinct failure modes:
 - **Configuration errors** (validation failures, missing env vars, missing config file, v1 volume, unknown game): `hold_indefinitely` → `exec sleep infinity`. Container stays `Up`; healthcheck eventually marks it unhealthy. No restart loop. User fixes and runs `docker restart <name>`.
 - **Runtime crashes** (wine exits): `launch_game` wrapper catches the exit, sleeps 30s, then exits with the original return code. Docker's restart policy fires after that, giving ~1 restart per 30s instead of immediate churn.
 
-`STOPSIGNAL` is `SIGKILL`, so neither path interferes with `docker stop` — that's instant by design, and the CoD engines lose nothing by it.
+**Stopping (v3): `STOPSIGNAL SIGTERM` with `catatonit` as PID 1.** v2 used SIGKILL and asked world-based games to add `stop_signal: SIGTERM` to compose; a compose file without it lost the world on every stop, silently.
 
-**Graceful shutdown is opt-in per service, not image-wide.** SIGKILL cannot be trapped, so a game with world state to flush can only be served by the container receiving SIGTERM. The two ways to get that are changing `STOPSIGNAL` for all nine games, or letting the games that need it ask:
+SIGTERM alone would have broken the CoD stop: bash as PID 1 ignores an untrapped SIGTERM and defers a trapped one until its foreground child exits, so every stop would wait out the grace period. Under an init, bash is an ordinary process. Without a trap, SIGTERM kills it wherever it is (game, updater, SteamCMD download, hold, crash throttle), catatonit exits and the kernel ends the rest of the container. `launch_game_graceful` traps TERM and forwards it, so those games save. catatonit signals only its direct child, never the process group: Nebula must get SIGINT from its wrapper, not a SIGTERM straight to Wine. `tini` is not packaged for Arch; `catatonit` is (extra, 825 KB).
 
-```yaml
-    stop_signal: SIGTERM
-    stop_grace_period: 90s
-```
+Measured, v3 against v2 (`docker stop`, no `stop_signal` in compose): t6zm held 208 vs 205 ms, mid-updater 318 vs 227 ms, running 313 vs 302 ms, in the crash throttle 265 vs 210 ms; 7DTD 2175 ms with 9 save files written, against 426 ms and none. Exit codes are 143 rather than 137.
 
-The second costs one line in a compose file and changes nothing for the seven CoD servers people are already running, so that is what is done. `launch_game` is therefore untouched and still runs the game in the foreground; `launch_game_graceful` is a **separate** wrapper that backgrounds the child, traps TERM/INT, forwards the signal and waits. Only the SteamCMD family calls it. Measured on 7DTD: SIGTERM forwarded, save files written, exit 0, 3.5s — against 254ms for the same image with no `stop_signal`.
+The hang case needs no code: Docker sends SIGKILL itself once `stop_grace_period` expires.
 
-The hang case needs no code: Docker sends SIGKILL itself once `stop_grace_period` expires, so a server that ignores SIGTERM cannot wedge a stop.
+Side effect: Sandstorm rewrites `Game.ini` from memory on every graceful exit, dropping ini comments, and every stop is now graceful.
