@@ -34,7 +34,7 @@ CONFIG_PATH="$PLUTAINER_CONFIGS_DIR/$CONFIG_FILE"
 # Unity's file logger is not known to reopen in append mode after truncation.
 export PLUTAINER_LOG_ROTATE="${PLUTAINER_LOG_ROTATE:-false}"
 export PLUTAINER_LOG_PRUNE_DIRS="${PLUTAINER_LOG_PRUNE_DIRS:-$NEBULA_GAME_DIR}"
-if [[ "${PLUTAINER_LOG_SYMLINKS:-true}" != "false" ]]; then
+if plutainer_flag PLUTAINER_LOG_SYMLINKS; then
   "$PLUTAINER_ROOT/log-watcher.sh" &
 fi
 
@@ -47,7 +47,7 @@ declare -a NEBULA_LAUNCH_ARGS=(
 
 if [[ -n "${PLUTAINER_NEBULA_SAVE:-}" ]]; then
   NEBULA_LAUNCH_ARGS+=( -load "$PLUTAINER_NEBULA_SAVE" )
-elif [[ "${PLUTAINER_NEBULA_NEW_GAME:-false}" == "true" ]]; then
+elif plutainer_flag PLUTAINER_NEBULA_NEW_GAME; then
   NEBULA_LAUNCH_ARGS+=( -newgame-cfg )
 elif find "$NEBULA_SAVE_DIR" -maxdepth 1 -type f -name '*.dsv' -print -quit | grep -q .; then
   NEBULA_LAUNCH_ARGS+=( -load-latest )
@@ -86,7 +86,7 @@ done
 [[ -S /tmp/.X11-unix/X99 ]] || hold_indefinitely "Nebula's virtual display did not become ready."
 
 echo "[INFO] Starting ${PLUTAINER_SERVER_NAME:-Nebula server}..."
-echo "[INFO] Command: wine $NEBULA_EXE ${NEBULA_LAUNCH_ARGS[*]}"
+plutainer_print_command wine "$NEBULA_EXE" "${NEBULA_LAUNCH_ARGS[@]}"
 cd "$NEBULA_GAME_DIR"
 
 # Wine can deadlock its console handler after Nebula has finished writing the

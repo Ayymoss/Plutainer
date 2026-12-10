@@ -7,7 +7,7 @@ Sending commands to a running server.
 | Game | Protocol | Port | Password comes from |
 | --- | --- | --- | --- |
 | Plutonium, IW4x, BOIII, CoD4x | Quake3 RCON (UDP) | game port | `rcon_password` in your cfg |
-| Half-Life 2: Deathmatch | Source RCON (TCP) | game port | `rcon_password` in your cfg |
+| Half-Life 2: Deathmatch, Counter-Strike 2, Left 4 Dead 2 | Source RCON (TCP) | game port | `rcon_password` in your cfg |
 | 7 Days to Die | Telnet console (TCP) | `TelnetPort`, default 8081 | `TelnetPassword` in `serverconfig.xml` |
 | Insurgency: Sandstorm | Source RCON (TCP) | `ListenPort` in `[Rcon]`, default 27015 | `Password` in `Game.ini`'s `[Rcon]` section |
 | Nebula | In-game `/server` chat commands | game port | `RemoteAccessPassword` in `nebula.cfg` |

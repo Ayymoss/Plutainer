@@ -39,7 +39,7 @@ services:
 | Insurgency: Sandstorm | `sandstorm` | Unreal Engine 4, amd64 only. Installed by SteamCMD; ~4.7 GB. Separate query port. Needs a [GSLT](docs/games.md#insurgency-sandstorm-sandstorm) to be listed |
 | Dyson Sphere Program | `nebula` | Nebula multiplayer mod. Supply your owned DSP files; Plutainer supplies the headless runtime; TCP 8469 |
 
-Image: `ghcr.io/ayymoss/plutainer:latest` — multi-arch (amd64 + arm64), with [documented architecture exceptions](docs/games.md#architecture-support).
+Image: `ghcr.io/ayymoss/plutainer:latest` — multi-arch (amd64 + arm64), with [documented architecture exceptions](docs/games.md#architecture-support). **arm64 ends with v3**; arm64 hosts should pin `:v2-final` then.
 
 ## Documentation
 

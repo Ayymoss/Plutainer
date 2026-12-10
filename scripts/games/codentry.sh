@@ -7,6 +7,8 @@
 #
 # The order of these steps is load-bearing and was arrived at the hard way:
 #
+#   preflight environment-only checks (server key, config name, gamefiles
+#             mount), so a mistake is reported before a ~500 MB download
 #   stage     mirror the read-only game files into the volume, because the
 #             engine needs to write next to them
 #   update    fetch the server binaries (Plutonium updater, iw4x-launcher,
@@ -41,13 +43,27 @@ resolve_active_port || hold_indefinitely "Could not resolve the server port."
 
 echo "[INFO] ${COD_LABEL} — ${GAME_NAME}"
 echo "[INFO]   gamefiles : $PLUTAINER_GAMEFILES_DIR"
-echo "[INFO]   config    : $CONFIG_PATH"
+if [[ "$CONFIG_FILE_DEFAULTED" == true ]]; then
+  echo "[INFO]   config    : $CONFIG_PATH (default for ${GAME_NAME}; PLUTAINER_CONFIG_FILE picks another)"
+else
+  echo "[INFO]   config    : $CONFIG_PATH"
+fi
 echo "[INFO]   port      : $ACTIVE_PORT"
 if [[ -z "$COD_BETA" ]]; then
   plutainer_refuse_beta "Of the Call of Duty games, only iw4x and boiii publish beta builds."
 elif plutainer_beta_requested; then
   echo "[INFO]   channel   : beta"
 fi
+
+# --- Preflight ----------------------------------------------------------------
+# Everything that needs only the environment and the mount, before anything is
+# downloaded.
+if [[ -z "$CONFIG_FILE" ]]; then
+  hold_indefinitely "PLUTAINER_CONFIG_FILE is not set. ${GAME_NAME} has two seeded configs; name the one to run:
+  ${COD_DEFAULT_CONFIG_CHOICES:-e.g. server.cfg}"
+fi
+plutainer_hook_optional cod preflight "${COD_HOOKS[@]}"
+cod_check_gamefiles
 
 mkdir -p "$PLUTAINER_GAMEFILES_DIR" "$PLUTAINER_CONFIGS_DIR" "$PLUTAINER_APP_DIR/logs"
 
@@ -61,18 +77,15 @@ plutainer_hook cod update "${COD_HOOKS[@]}"
 # --- Configs ----------------------------------------------------------------
 auto_lift_user_config
 
-if [[ "${PLUTAINER_SKIP_SEED:-}" != "true" && -n "$COD_SEED_KEY" ]]; then
+if ! plutainer_flag PLUTAINER_SKIP_SEED && [[ -n "$COD_SEED_KEY" ]]; then
   seed_configs "$COD_SEED_KEY" "$COD_SEED_ASSET_ROOT" "$COD_SEED_CFG_ROOT"
 fi
 
 link_configs "$ENGINE_CONFIG_DIR" "$MOD_CONFIG_DIR"
 
 # --- Validate ---------------------------------------------------------------
-[[ -n "${PLUTAINER_CONFIG_FILE:-}" ]] || hold_indefinitely \
-  "PLUTAINER_CONFIG_FILE is not set. Name the server config to run (e.g. 'server.cfg')."
-
-# Optional: per-engine environment checks, e.g. Plutonium's server key.
-plutainer_hook cod validate "${COD_HOOKS[@]}" || true
+# Optional: per-engine checks that need the staged and updated files.
+plutainer_hook_optional cod validate "${COD_HOOKS[@]}"
 
 ensure_config_present || hold_indefinitely "Config file not found. See [ERROR] above."
 
@@ -87,12 +100,12 @@ plutainer_hook cod launch "${COD_HOOKS[@]}"
 (( ${#COD_LAUNCH_CMD[@]} )) || hold_indefinitely \
   "No launch command was built for ${GAME_NAME}. This is a bug in Plutainer."
 
-if [[ "${PLUTAINER_LOG_SYMLINKS:-true}" != "false" ]]; then
+if plutainer_flag PLUTAINER_LOG_SYMLINKS; then
   "$PLUTAINER_ROOT/log-watcher.sh" &
 fi
 
 cd "$COD_WORKDIR"
 
 echo "[INFO] Starting ${PLUTAINER_SERVER_NAME:-$COD_LABEL}..."
-echo "[INFO] Command: ${COD_LAUNCH_CMD[*]}"
+plutainer_print_command "${COD_LAUNCH_CMD[@]}"
 launch_game "${COD_LAUNCH_CMD[@]}"

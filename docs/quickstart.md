@@ -46,7 +46,7 @@ services:
       PLUTAINER_GAME: t6zm
       PLUTAINER_CONFIG_FILE: dedicated_zm.cfg
       PLUTO_SERVER_KEY: ${T6ZM_KEY}
-      PLUTAINER_RCON_PASSWORD: change-me-or-remove-this-line
+      PLUTAINER_RCON_PASSWORD: ${T6ZM_RCON}
 ```
 
 Four settings matter:
@@ -54,7 +54,7 @@ Four settings matter:
 | | |
 | --- | --- |
 | `PLUTAINER_GAME` | Which game. [Full list](games.md) |
-| `PLUTAINER_CONFIG_FILE` | Which config to run. **Must be one Plutainer seeds** unless you supply your own — [names per game](games.md) |
+| `PLUTAINER_CONFIG_FILE` | Which config to run. Optional for most games: each has a default seeded config ([names per game](games.md)). `t4sp` and `boiii` need it, because each serves two modes |
 | the gamefiles mount | Your base game files, read-only (not used by the SteamCMD games) |
 | the app mount | Where server data, configs and logs live |
 
@@ -62,7 +62,10 @@ Put the key in a `.env` file next to your compose file so it stays out of the co
 
 ```
 T6ZM_KEY=your-key-here
+T6ZM_RCON=pick-a-long-random-password
 ```
+
+The RCON password is what lets you (and tools like IW4MAdmin) run commands on the server. Leave the line out of the compose entirely if you don't want remote commands.
 
 ## 3. Start it
 

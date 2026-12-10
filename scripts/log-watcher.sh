@@ -25,14 +25,16 @@
 #     the link in a missing or half-written state.
 #
 
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/core.sh"
+
 APP_DIR=/home/plutainer/app
 STABLE_DIR="$APP_DIR/logs"
 POLL_INTERVAL="${PLUTAINER_LOG_POLL_INTERVAL:-2}"
 MAX_SIZE_RAW="${PLUTAINER_LOG_MAX_SIZE:-64M}"
 KEEP="${PLUTAINER_LOG_KEEP:-1}"
 
-if [[ "${PLUTAINER_LOG_SYMLINKS}" == "false" ]]; then
-  echo "[log-watcher] disabled via PLUTAINER_LOG_SYMLINKS=false"
+if ! plutainer_flag PLUTAINER_LOG_SYMLINKS; then
+  echo "[log-watcher] disabled via PLUTAINER_LOG_SYMLINKS=${PLUTAINER_LOG_SYMLINKS}"
   exit 0
 fi
 
@@ -51,7 +53,8 @@ place_symlink() {
     echo "[log-watcher] stray directory at $link (sidecar bind-mount artifact); removing"
     if ! rmdir -- "$link" 2>/dev/null && ! rm -rf -- "$link" 2>/dev/null; then
       echo "[log-watcher] ERROR: cannot remove $link — likely root-owned with root-owned contents." >&2
-      echo "[log-watcher] Fix sidecar volume to mount the logs/ DIRECTORY, not individual log FILES." >&2
+      echo "[log-watcher] A sidecar started before this log existed, so Docker created a directory in its place." >&2
+      echo "[log-watcher] Remove it on the host, and start the sidecar after this server with depends_on: condition: service_healthy." >&2
       return 1
     fi
   fi
@@ -85,7 +88,7 @@ if compgen -G "$STABLE_DIR/*" > /dev/null; then
     if [[ -d "$entry" && ! -L "$entry" ]]; then
       echo "[log-watcher] stray directory at $(basename "$entry") (sidecar bind-mount artifact); removing"
       if ! rmdir -- "$entry" 2>/dev/null && ! rm -rf -- "$entry" 2>/dev/null; then
-        echo "[log-watcher] WARN: cannot remove $(basename "$entry") — likely root-owned with root-owned contents. Fix sidecar volume to mount the logs/ DIRECTORY, not individual log FILES." >&2
+        echo "[log-watcher] WARN: cannot remove $(basename "$entry") — likely root-owned. A sidecar started before this log existed, so Docker created a directory in its place. Remove it on the host, and start the sidecar after this server with depends_on: condition: service_healthy." >&2
       fi
       continue
     fi
@@ -150,7 +153,7 @@ MAX_SIZE=$(parse_size "$MAX_SIZE_RAW") || {
 # at the old offset after truncation, leaving a sparse hole and an apparent size
 # that snaps straight back over the limit, so rotation would fire on every poll.
 # Families that cannot prove their writer appends set PLUTAINER_LOG_ROTATE=false.
-if [[ "${PLUTAINER_LOG_ROTATE:-true}" == "false" ]]; then
+if ! plutainer_flag PLUTAINER_LOG_ROTATE; then
   MAX_SIZE=0
   ROTATE_DISABLED_REASON=" (PLUTAINER_LOG_ROTATE=false)"
 fi

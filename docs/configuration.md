@@ -6,8 +6,8 @@ Every setting is an environment variable. Only two are required.
 
 | Variable | Description |
 | --- | --- |
-| `PLUTAINER_GAME` | Which game — `t4mp`, `t4sp`, `t5mp`, `t5sp`, `t6mp`, `t6zm`, `iw5mp`, `iw4x`, `boiii`, `cod4x`, `7dtd`, `cs2`, `l4d2`, `hl2dm`, `nebula` |
-| `PLUTAINER_CONFIG_FILE` | Which config to run, e.g. `dedicated_zm.cfg`. Must exist in `app/configs/` — Plutainer seeds one on first start ([names per game](games.md)). Optional for SteamCMD games and Nebula, which default to their own config name |
+| `PLUTAINER_GAME` | Which game — `t4mp`, `t4sp`, `t5mp`, `t5sp`, `t6mp`, `t6zm`, `iw5mp`, `iw4x`, `boiii`, `cod4x`, `7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`, `nebula` |
+| `PLUTAINER_CONFIG_FILE` | Which config to run, e.g. `dedicated_zm.cfg`. Must exist in `app/configs/` — Plutainer seeds one on first start ([names per game](games.md)). Optional everywhere except `t4sp` and `boiii`: each game defaults to its seeded config (`t4mp` `server.cfg`, `t5mp` `dedicated.cfg`, `t5sp` `dedicated_sp.cfg`, `t6mp` `dedicated.cfg`, `t6zm` `dedicated_zm.cfg`, `iw5mp`/`iw4x`/`cod4x` `server.cfg`). `t4sp` (`server_zm.cfg` or `server_coop.cfg`) and `boiii` (`server.cfg` or `server_zm.cfg`) serve two modes, so you name one |
 
 Plutonium games (`t4*`, `t5*`, `t6*`, `iw5mp`) also require `PLUTO_SERVER_KEY`.
 
@@ -30,9 +30,14 @@ Plutonium games (`t4*`, `t5*`, `t6*`, `iw5mp`) also require `PLUTO_SERVER_KEY`.
 | `PLUTAINER_LOG_POLL_INTERVAL` | Seconds between log watcher polls | `2` |
 | `PLUTAINER_LOG_MAX_SIZE` | Rotate a game log once it reaches this size. Accepts `64M`, `1G`, or plain bytes. `0` disables rotation | `64M` |
 | `PLUTAINER_LOG_KEEP` | How many rotated copies to keep. `0` truncates without keeping one | `1` |
-| `PLUTAINER_LOG_ROTATE` | `false` turns rotation off entirely. The SteamCMD games set this themselves, because copy-truncate is only safe against a writer that opens its log in append mode ([why](healthcheck.md)) | `true`, `false` on SteamCMD games |
+| `PLUTAINER_LOG_ROTATE` | `false` turns rotation off entirely. The SteamCMD games set this themselves, because copy-truncate is only safe against a writer that opens its log in append mode ([why](volumes-and-configs.md#rotation)) | `true`, `false` on SteamCMD games |
 
 > **Don't set `rcon_password` through `PLUTAINER_EXTRA_ARGS`.** Plutainer can't read it back from there, so `rcon-cli` and IW4MAdmin won't find it. Use `PLUTAINER_RCON_PASSWORD` or the config file.
+
+## How values are read
+
+- **On/off settings** accept `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off`, in any case. An empty value means the default. Anything else is reported with a `[WARN]` at startup and the default is used.
+- **A misspelt name** is not an error, because Docker passes the variable through either way, but Plutainer warns about any set `PLUTAINER_*` variable it does not read, with the nearest name it does.
 
 ## Game-specific
 
@@ -41,7 +46,7 @@ These only apply to one engine family.
 | Variable | Description | Applies to |
 | --- | --- | --- |
 | `PLUTO_SERVER_KEY` | **Required.** Key from <https://platform.plutonium.pw/serverkeys> | Plutonium |
-| `PLUTO_MAX_CLIENTS` | Maximum players (other games set this in the cfg) | Plutonium T5 |
+| `PLUTO_MAX_CLIENTS` | Maximum players (`sv_maxclients`), passed on the command line | Plutonium |
 | `IW4X_NET_LOG_IP` | `IP:port` for remote netlogging (`g_log_add`) | IW4x |
 | `PLUTAINER_COD4X_AUTH_TOKEN` | Masterserver token, 32 characters, from <http://cod4master.cod4x.ovh>. Without one the server runs but is never listed in the server browser | CoD4x |
 | `PLUTAINER_COD4X_AUTHORIZE_MODE` | `sv_authorizemode` used when no token is set (default `-1`) | CoD4x |
@@ -128,6 +133,6 @@ ports:
 
 ## Legacy variables
 
-The `PLUTO_*` / `IW4X_*` / `ALTER_*` names from the v1 image are **not accepted** and are silently ignored. Three survive because they only ever applied to one family: `PLUTO_SERVER_KEY`, `PLUTO_MAX_CLIENTS`, `IW4X_NET_LOG_IP`.
+The `PLUTO_*` / `IW4X_*` / `ALTER_*` names from the v1 image are **not accepted**: setting one makes the container refuse to start, with the v2 name for each. Three survive because they only ever applied to one family: `PLUTO_SERVER_KEY`, `PLUTO_MAX_CLIENTS`, `IW4X_NET_LOG_IP`.
 
 Upgrading from v1? See [MIGRATION.md](../MIGRATION.md). Plutainer detects a v1 volume or v1 variables and refuses to start with instructions rather than silently doing the wrong thing.

@@ -26,7 +26,7 @@
 # Requires ENGINE_CONFIG_DIR, which cod_resolve_game sets from the table.
 # Sets CONFIG_SOT_DIR, ALT_CONFIG_DIR, CONFIG_PATH.
 resolve_config_layout() {
-  if [[ "${PLUTAINER_USE_RAW_CONFIGS:-}" == "true" ]]; then
+  if plutainer_flag PLUTAINER_USE_RAW_CONFIGS; then
     CONFIG_SOT_DIR="$ENGINE_CONFIG_DIR"
     ALT_CONFIG_DIR="$PLUTAINER_CONFIGS_DIR"
   else
@@ -69,6 +69,7 @@ seed_configs() {
     [[ "$parent" == "." ]] && parent=""
     if [[ "$rel" == *.cfg && "$parent" == "$cfg_root_rel" ]]; then
       dest="$CONFIG_SOT_DIR/$(basename "$rel")"
+      refresh_seed_default "$src/$rel"
     else
       dest="$asset_root/$rel"
     fi
@@ -86,7 +87,7 @@ seed_configs() {
 auto_lift_user_config() {
   local cfg="${CONFIG_FILE:-}"
   [[ -z "$cfg" ]] && return 0
-  [[ "${PLUTAINER_USE_RAW_CONFIGS:-}" == "true" ]] && return 0
+  plutainer_flag PLUTAINER_USE_RAW_CONFIGS && return 0
 
   local alt_path="$ALT_CONFIG_DIR/$cfg"
   local sot_path="$CONFIG_SOT_DIR/$cfg"
@@ -94,6 +95,15 @@ auto_lift_user_config() {
   if [[ -f "$alt_path" && ! -L "$alt_path" ]]; then
     echo "[INFO] Auto-lift: real file at $alt_path — moving to $sot_path (v2 SOT)."
     mkdir -p "$CONFIG_SOT_DIR"
+    # The engine-path file wins, but a different copy already in configs/ is
+    # someone's work too: keep it rather than overwrite it without a trace. The
+    # .bak-* name does not match *.cfg, so the fan-out ignores it.
+    if [[ -f "$sot_path" && "$(sha1sum < "$alt_path")" != "$(sha1sum < "$sot_path")" ]]; then
+      local backup
+      backup="${sot_path}.bak-$(date +%Y%m%d-%H%M%S)"
+      cp -p "$sot_path" "$backup"
+      echo "[INFO] Auto-lift: the previous $sot_path is kept as $backup."
+    fi
     mv -f "$alt_path" "$sot_path"
   fi
 }
@@ -219,7 +229,7 @@ resolve_rcon_whitelist_args() {
 
   local -a addresses=()
 
-  if [[ "${PLUTAINER_RCON_WHITELIST_GATEWAY:-true}" != "false" ]]; then
+  if plutainer_flag PLUTAINER_RCON_WHITELIST_GATEWAY; then
     local gateway
     gateway=$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')
     if [[ -n "$gateway" ]]; then
@@ -399,34 +409,53 @@ cod_resolve_game() {
   COD_SEED_ASSET_ROOT=""
   COD_SEED_CFG_ROOT=""
   COD_BETA=""
+  # The seeded config this tag runs when PLUTAINER_CONFIG_FILE is unset. Empty
+  # where one tag serves two modes and neither is the obvious choice.
+  COD_DEFAULT_CONFIG=""
+  COD_DEFAULT_CONFIG_CHOICES=""
+  # What must be in the gamefiles mount for this game to start at all. Kept to
+  # the minimum the stage hook cannot do without: a false refusal is worse than
+  # the crash loop it replaces. Checked by cod_check_gamefiles.
+  COD_REQUIRED_PATHS=""
 
   case "$game" in
     t4mp|t4sp)
       COD_ENGINE="plutonium"; BASE_GAME="t4";  COD_DEFAULT_PORT=28960
+      [[ "$game" == t4mp ]] && COD_DEFAULT_CONFIG="server.cfg"
+      COD_DEFAULT_CONFIG_CHOICES="server_zm.cfg (zombies) or server_coop.cfg (co-op)"
+      COD_REQUIRED_PATHS="zone main"
       COD_LABEL="Plutonium T4 (World at War)"
       COD_SEED_KEY="t4";  COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR/main"
       ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/main"
       ;;
     t5mp|t5sp)
       COD_ENGINE="plutonium"; BASE_GAME="t5";  COD_DEFAULT_PORT=28960
+      if [[ "$game" == t5mp ]]; then COD_DEFAULT_CONFIG="dedicated.cfg"; else COD_DEFAULT_CONFIG="dedicated_sp.cfg"; fi
+      COD_REQUIRED_PATHS="zone main"
       COD_LABEL="Plutonium T5 (Black Ops)"
       COD_SEED_KEY="t5";  COD_SEED_ASSET_ROOT="$PLUTAINER_PLUTONIUM_DIR/storage/t5"
       ENGINE_CONFIG_DIR="$PLUTAINER_PLUTONIUM_DIR/storage/t5"
       ;;
     t6mp|t6zm)
       COD_ENGINE="plutonium"; BASE_GAME="t6";  COD_DEFAULT_PORT=4976
+      if [[ "$game" == t6mp ]]; then COD_DEFAULT_CONFIG="dedicated.cfg"; else COD_DEFAULT_CONFIG="dedicated_zm.cfg"; fi
+      COD_REQUIRED_PATHS="zone"
       COD_LABEL="Plutonium T6 (Black Ops II)"
       COD_SEED_KEY="t6";  COD_SEED_ASSET_ROOT="$PLUTAINER_PLUTONIUM_DIR/storage/t6"
       ENGINE_CONFIG_DIR="$PLUTAINER_PLUTONIUM_DIR/storage/t6"
       ;;
     iw5mp)
       COD_ENGINE="plutonium"; BASE_GAME="iw5"; COD_DEFAULT_PORT=27016
+      COD_DEFAULT_CONFIG="server.cfg"
+      COD_REQUIRED_PATHS="zone main"
       COD_LABEL="Plutonium IW5 (Modern Warfare 3)"
       COD_SEED_KEY="iw5"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR/admin"
       ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/admin"
       ;;
     iw4x)
       COD_ENGINE="iw4x";      BASE_GAME="iw4x"; COD_DEFAULT_PORT=28960
+      COD_DEFAULT_CONFIG="server.cfg"
+      COD_REQUIRED_PATHS="main zone/english"
       COD_LABEL="IW4x (Modern Warfare 2)"
       COD_SEED_KEY="iw4x"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR"
       COD_SEED_CFG_ROOT="userraw"
@@ -435,6 +464,8 @@ cod_resolve_game() {
       ;;
     boiii)
       COD_ENGINE="ezz";       BASE_GAME="boiii"; COD_DEFAULT_PORT=27017
+      COD_DEFAULT_CONFIG_CHOICES="server.cfg (multiplayer) or server_zm.cfg (zombies)"
+      COD_REQUIRED_PATHS="zone"
       COD_LABEL="Ezz BOIII (Black Ops III)"
       COD_SEED_KEY="boiii"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR"
       COD_SEED_CFG_ROOT="zone"
@@ -443,6 +474,8 @@ cod_resolve_game() {
       ;;
     cod4x)
       COD_ENGINE="cod4x";     BASE_GAME="cod4x"; COD_DEFAULT_PORT=28960
+      COD_DEFAULT_CONFIG="server.cfg"
+      COD_REQUIRED_PATHS="main zone/english"
       COD_LABEL="CoD4x (Modern Warfare)"
       COD_SEED_KEY="cod4x"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR"
       COD_SEED_CFG_ROOT="main"
@@ -484,8 +517,57 @@ cod_resolve_mod_config_dir() {
 #   stage    put the game files where the engine expects them
 #   update   fetch/refresh the server binaries
 #   launch   populate COD_LAUNCH_CMD with the command and its arguments
-#   validate optional; extra per-engine environment checks
+#   preflight optional; environment-only checks, run before anything is
+#             downloaded so a missing key is reported in seconds, not after
+#             a ~500 MB update
+#   validate optional; checks that need the staged/updated files
 # ---------------------------------------------------------------------------
+
+# Refuse before staging when the gamefiles mount is plainly not this game's.
+# Without it a wrong mount produces "missing ... skipping symlink" warnings,
+# then an engine crash every 30 seconds. Two cases read differently: nothing
+# mounted at all, and the right files one folder down (the commonest mistake).
+cod_check_gamefiles() {
+  [[ -n "$COD_REQUIRED_PATHS" ]] || return 0
+  local p missing=()
+  for p in $COD_REQUIRED_PATHS; do
+    [[ -e "$PLUTAINER_SOURCE_DIR/$p" ]] || missing+=("$p")
+  done
+  (( ${#missing[@]} )) || return 0
+
+  local found
+  found="$(ls -A "$PLUTAINER_SOURCE_DIR" 2>/dev/null | head -20 | tr '\n' ' ' || true)"
+  if [[ -z "$found" ]]; then
+    hold_indefinitely "Nothing is mounted at $PLUTAINER_SOURCE_DIR, so there are no ${COD_LABEL} game files.
+  Check the left-hand side of the gamefiles volume line in your compose file:
+    - /path/to/your/game/files:$PLUTAINER_SOURCE_DIR:ro"
+  fi
+
+  # The required paths are few, so several sibling games can match (zone/ alone
+  # is in most of them): name every candidate rather than guess one.
+  local sub ok hint=""
+  local -a candidates=()
+  for sub in "$PLUTAINER_SOURCE_DIR"/*/; do
+    [[ -d "$sub" ]] || continue
+    ok=true
+    for p in $COD_REQUIRED_PATHS; do
+      [[ -e "$sub$p" ]] || { ok=false; break; }
+    done
+    [[ "$ok" == true ]] && candidates+=("$(basename "$sub")")
+  done
+  if (( ${#candidates[@]} == 1 )); then
+    hint="
+  The files look one folder down, in '${candidates[0]}'. Mount that folder instead."
+  elif (( ${#candidates[@]} > 1 )); then
+    hint="
+  You may have mounted the folder above your game files. These subfolders have the
+  right layout: ${candidates[*]}. Mount the ${COD_LABEL} one itself."
+  fi
+
+  hold_indefinitely "The gamefiles mount does not look like ${COD_LABEL}: missing ${missing[*]}.
+  Expected at $PLUTAINER_SOURCE_DIR: ${COD_REQUIRED_PATHS}
+  Found: ${found}${hint}"
+}
 
 # --- Plutonium -------------------------------------------------------------
 
@@ -520,7 +602,7 @@ cod_update_plutonium() {
   mkdir -p "$PLUTAINER_PLUTONIUM_DIR"
   local marker="$PLUTAINER_PLUTONIUM_DIR/cdn_info.json"
 
-  if [[ -f "$marker" && "${PLUTAINER_AUTO_UPDATE:-}" == "false" ]]; then
+  if [[ -f "$marker" ]] && ! plutainer_flag PLUTAINER_AUTO_UPDATE; then
     echo "Skipping Plutonium update because PLUTAINER_AUTO_UPDATE is set to 'false'."
     return 0
   fi
@@ -532,7 +614,7 @@ cod_update_plutonium() {
   /home/plutainer/.plutainer/plutonium-updater --directory "$PLUTAINER_PLUTONIUM_DIR"
 }
 
-cod_validate_plutonium() {
+cod_preflight_plutonium() {
   [[ -n "${PLUTO_SERVER_KEY:-}" ]] || hold_indefinitely \
     "PLUTO_SERVER_KEY is not set. Get a server key from https://platform.plutonium.pw/serverkeys"
 }
@@ -573,6 +655,18 @@ cod_launch_plutonium() {
 cod_stage_iw4x() {
   link_files "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" \
     usermaps binkw32.dll localization.txt mss32.dll
+
+  # Since 1.1.9 (upstream fca48b1e) the launcher refuses to run unless
+  # iw4mp.exe is next to it: "no iw4mp.exe in '...'". It is only a marker that
+  # this is the MW2 directory (is_regular_file, nothing reads it; upstream's own
+  # tests use an empty file), and the server runs iw4x.exe, not iw4mp.exe. The
+  # documented mount never listed iw4mp.exe, so a mount without one gets an
+  # empty marker rather than every such server breaking on an image update.
+  if [[ -f "$PLUTAINER_SOURCE_DIR/iw4mp.exe" ]]; then
+    link_files "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" iw4mp.exe
+  elif [[ ! -e "$PLUTAINER_GAMEFILES_DIR/iw4mp.exe" ]]; then
+    : > "$PLUTAINER_GAMEFILES_DIR/iw4mp.exe"
+  fi
 
   # main/ is mirrored, not linked: IW4x now moves its own files into
   # main/iw4x/x86/ (the launcher's assets archive, then the game's zone
@@ -654,7 +748,7 @@ cod_update_iw4x() {
   fi
 
   local marker="$PLUTAINER_GAMEFILES_DIR/cache/iw4x.db"
-  if [[ -f "$marker" && "${PLUTAINER_AUTO_UPDATE:-}" == "false" ]]; then
+  if [[ -f "$marker" ]] && ! plutainer_flag PLUTAINER_AUTO_UPDATE; then
     echo "Skipping iw4x update because PLUTAINER_AUTO_UPDATE is set to 'false'."
     plutainer_warn_beta_skipped
     return 0
@@ -739,7 +833,7 @@ cod_stage_boiii() {
 cod_update_boiii() {
   local exe="$PLUTAINER_GAMEFILES_DIR/boiii.exe"
   local ui="$BOIII_APPDATA_DIR/data/launcher/main.html"
-  if [[ -f "$exe" && -f "$ui" && "${PLUTAINER_AUTO_UPDATE:-}" == "false" ]]; then
+  if [[ -f "$exe" && -f "$ui" ]] && ! plutainer_flag PLUTAINER_AUTO_UPDATE; then
     echo "Skipping BOIII update because PLUTAINER_AUTO_UPDATE is set to 'false'."
     plutainer_warn_beta_skipped
     return 0
@@ -757,7 +851,7 @@ cod_update_boiii() {
   # so a hand-built binary in the volume needs PLUTAINER_AUTO_UPDATE=false to
   # survive a restart.
   local -a args=("$BOIII_APPDATA_DIR" --channel "$(cod_boiii_channel)")
-  if [[ ! -f "$exe" || "${PLUTAINER_AUTO_UPDATE:-}" != "false" ]]; then
+  if [[ ! -f "$exe" ]] || plutainer_flag PLUTAINER_AUTO_UPDATE; then
     args+=(--exe-dir "$PLUTAINER_GAMEFILES_DIR")
   fi
   python3 "$PLUTAINER_ROOT/sync-boiii.py" "${args[@]}" \
@@ -814,7 +908,7 @@ cod_launch_boiii() {
   # beta exe with the stable one. And -beta is not usable here: it downloads
   # versions/boiii-beta.exe, starts it in a new console and exits, which ends
   # launch_game while the real server carries on orphaned.
-  if [[ "${PLUTAINER_AUTO_UPDATE:-}" == "false" ]] || plutainer_beta_requested; then
+  if ! plutainer_flag PLUTAINER_AUTO_UPDATE || plutainer_beta_requested; then
     COD_LAUNCH_CMD+=(-noupdate)
   fi
 
@@ -865,7 +959,7 @@ cod_update_cod4x() {
     echo "First container run detected. Staging CoD4x server binary..."
     cp "$COD4X_ASSET_DIR/$COD4X_BINARY" "$dest"
     chmod +x "$dest"
-  elif [[ "${PLUTAINER_AUTO_UPDATE:-}" != "false" ]]; then
+  elif plutainer_flag PLUTAINER_AUTO_UPDATE; then
     # Only refresh when the image ships something newer; never clobber a build
     # the self-updater fetched.
     if [[ "$COD4X_ASSET_DIR/$COD4X_BINARY" -nt "$dest" ]]; then
@@ -961,6 +1055,6 @@ cod_append_extra_args() {
 # cfg-driven map selection, which some setups want.
 # Args: <the argument this engine uses>
 cod_append_map_rotate() {
-  [[ "${PLUTAINER_MAP_ROTATE:-true}" == "false" ]] && return 0
+  plutainer_flag PLUTAINER_MAP_ROTATE || return 0
   COD_LAUNCH_CMD+=("$1")
 }

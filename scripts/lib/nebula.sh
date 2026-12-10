@@ -135,7 +135,7 @@ nebula_install_mods() {
 
   echo "[INFO] Thunderstore: Nebula request is ${nebula_version}; checking ${#packages[@]} top-level package(s)."
 
-  if [[ "${PLUTAINER_AUTO_UPDATE:-true}" != "false" ]]; then
+  if plutainer_flag PLUTAINER_AUTO_UPDATE; then
     local install_status=0
     python3 "$PLUTAINER_ROOT/install-thunderstore.py" \
       --game-dir "$NEBULA_GAME_DIR" "${packages[@]}" || install_status=$?
@@ -163,7 +163,7 @@ nebula_install_mods() {
 }
 
 nebula_seed_configs() {
-  [[ "${PLUTAINER_SKIP_SEED:-false}" == "true" ]] && return 0
+  plutainer_flag PLUTAINER_SKIP_SEED && return 0
   local src name
   for name in nebula.cfg nebulaGameDescSettings.cfg; do
     src="/home/plutainer/.plutainer/seed-configs/nebula/$name"

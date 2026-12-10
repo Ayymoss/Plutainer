@@ -225,7 +225,7 @@ steam_install_or_update() {
     hold_indefinitely "SteamCMD is not present in this image, so ${GAME_NAME} cannot be installed. SteamCMD games need the linux/amd64 image."
   fi
 
-  if [[ "${PLUTAINER_AUTO_UPDATE:-true}" == "false" ]]; then
+  if ! plutainer_flag PLUTAINER_AUTO_UPDATE; then
     if [[ ! -x "$STEAM_SERVER_PATH" ]]; then
       hold_indefinitely "PLUTAINER_AUTO_UPDATE=false, but no server is installed at ${STEAM_SERVER_PATH}. Allow one update through to install it."
     fi
@@ -262,7 +262,7 @@ steam_install_or_update() {
     done
   else
     args+=( "${update[@]}" )
-    [[ "${PLUTAINER_STEAM_VALIDATE:-false}" == "true" ]] && args+=( validate )
+    plutainer_flag PLUTAINER_STEAM_VALIDATE && args+=( validate )
   fi
 
   args+=( +quit )
@@ -315,10 +315,11 @@ steam_install_or_update() {
 steam_seed_config() {
   local template="$STEAM_INSTALL_DIR/$1"
 
-  [[ "${PLUTAINER_SKIP_SEED:-false}" == "true" ]] && return 0
-  [[ -e "$CONFIG_PATH" ]] && return 0
+  plutainer_flag PLUTAINER_SKIP_SEED && return 0
   [[ "$CONFIG_FILE" == "$STEAM_CONFIG_FILE" ]] || return 0
   [[ -f "$template" ]] || return 0
+  refresh_seed_default "$template" "$STEAM_CONFIG_FILE"
+  [[ -e "$CONFIG_PATH" ]] && return 0
 
   mkdir -p "$CONFIG_SOT_DIR"
   cp "$template" "$CONFIG_PATH"
@@ -331,14 +332,15 @@ steam_seed_config() {
 # more than one file in configs/ names them all. Each is copied only if absent.
 # Args: [name ...]
 steam_seed_config_from_image() {
-  [[ "${PLUTAINER_SKIP_SEED:-false}" == "true" ]] && return 0
+  plutainer_flag PLUTAINER_SKIP_SEED && return 0
   (( $# )) || set -- "$CONFIG_FILE"
 
   local name src
   for name in "$@"; do
     src="/home/plutainer/.plutainer/seed-configs/${GAME_NAME}/${name}"
-    [[ -e "$CONFIG_SOT_DIR/$name" ]] && continue
     [[ -f "$src" ]] || continue
+    refresh_seed_default "$src" "$name"
+    [[ -e "$CONFIG_SOT_DIR/$name" ]] && continue
 
     mkdir -p "$CONFIG_SOT_DIR"
     cp "$src" "$CONFIG_SOT_DIR/$name"
@@ -537,7 +539,8 @@ updated = pattern.sub(
 if updated != text:
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(updated)
-    print("[INFO] Set %s=%s in %s." % (name, value, os.path.basename(path)))
+    # Name only: this also writes TelnetPassword, which must not reach docker logs.
+    print("[INFO] Set %s in %s." % (name, os.path.basename(path)))
 PY
 }
 
@@ -899,7 +902,7 @@ steam_stage_sandstorm() {
 steam_lift_engine_configs() {
   local dir="$1" name target
   shift
-  [[ "${PLUTAINER_USE_RAW_CONFIGS:-}" == "true" ]] && return 0
+  plutainer_flag PLUTAINER_USE_RAW_CONFIGS && return 0
   for name in "$@"; do
     target="$dir/$name"
     [[ -f "$target" && ! -L "$target" ]] || continue

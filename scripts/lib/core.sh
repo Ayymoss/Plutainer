@@ -55,16 +55,187 @@ PLUTAINER_STEAM_DIR="$PLUTAINER_RUNTIME_DIR/steam"
 PLUTAINER_GAMEDATA_DIR="$PLUTAINER_RUNTIME_DIR/gamedata"
 PLUTAINER_NEBULA_DIR="$PLUTAINER_RUNTIME_DIR/nebula"
 
+# Where hold_indefinitely leaves its reason for healthcheck.sh. Under /tmp, so
+# it is the container's own and never the volume's; entrypoint.sh deletes it
+# first thing, because `docker restart` keeps the container's /tmp.
+PLUTAINER_HOLD_FILE="/tmp/plutainer-hold"
+# Created by the first passing health check; see Step 5 of healthcheck.sh.
+PLUTAINER_HEALTHY_ONCE_FILE="/tmp/plutainer-healthy-once"
+
 # Halt without exiting. Container stays in the "running" state, docker
-# restart policies won't fire a loop, healthchecks will eventually mark it
-# unhealthy — user fixes config and runs `docker restart`.
+# restart policies won't fire a loop, healthchecks mark it unhealthy with the
+# reason below — user fixes config and starts it again.
 hold_indefinitely() {
   local msg="${1:-Refusing to start.}"
   echo "-------------------------------------------------" >&2
   echo "$msg" >&2
   echo "[INFO] Holding container running (sleep infinity) to prevent a restart loop." >&2
-  echo "[INFO] Fix the issue, then run: docker restart <container>" >&2
+  echo "[INFO] Fix the issue, then:" >&2
+  echo "[INFO]   changed the compose file or .env?  docker compose up -d" >&2
+  echo "[INFO]   changed files in the volume?       docker restart <container>" >&2
+  # `docker restart` does not re-read a compose file, so it cannot pick up an
+  # environment fix; `up -d` recreates the container when the config changed.
+  printf '%s\n' "$msg" > "$PLUTAINER_HOLD_FILE" 2>/dev/null || true
   exec sleep infinity
+}
+
+# --- Boolean settings ---------------------------------------------------------
+#
+# Every on/off variable, with its default. Accepted values are true/false,
+# 1/0, yes/no and on/off in any case; empty means the default, since an unfilled
+# ${VAR} in a compose file arrives as an empty string.
+#
+# An unrecognised value also means the default. That is what every flag did
+# before this helper existed (each compared against one exact string, so
+# anything else fell through to the default branch), and an auto-updated
+# container must keep running exactly as it did. plutainer_warn_settings says
+# so at startup instead.
+declare -A PLUTAINER_FLAG_DEFAULTS=(
+  [PLUTAINER_AUTO_UPDATE]=true
+  [PLUTAINER_HEALTHCHECK]=true
+  [PLUTAINER_SKIP_SEED]=false
+  [PLUTAINER_MAP_ROTATE]=true
+  [PLUTAINER_USE_RAW_CONFIGS]=false
+  [PLUTAINER_RCON_WHITELIST_GATEWAY]=true
+  [PLUTAINER_LOG_SYMLINKS]=true
+  [PLUTAINER_LOG_ROTATE]=true
+  [PLUTAINER_STEAM_VALIDATE]=false
+  [PLUTAINER_NEBULA_NEW_GAME]=false
+  [PLUTAINER_GAME_BETA]=false
+)
+
+# Prints "true", "false", or nothing for an unrecognised value.
+plutainer_flag_value() {
+  case "${1,,}" in
+    true|1|yes|on)  echo true ;;
+    false|0|no|off) echo false ;;
+  esac
+}
+
+# Succeeds when the flag is on. Never holds: healthcheck.sh and the
+# backgrounded log-watcher.sh call this too.
+# Args: <VARIABLE_NAME> [default, else the table's]
+plutainer_flag() {
+  local name="$1" default="${2:-${PLUTAINER_FLAG_DEFAULTS[$1]:-false}}" v
+  v="$(plutainer_flag_value "${!name:-}")"
+  [[ "${v:-$default}" == true ]]
+}
+
+# Every variable this image reads. A set PLUTAINER_* outside this list is
+# almost always a typo, and a typo is otherwise silently ignored.
+PLUTAINER_KNOWN_VARS=(
+  PLUTAINER_GAME PLUTAINER_CONFIG_FILE PLUTAINER_PORT PLUTAINER_QUERY_PORT
+  PLUTAINER_MOD PLUTAINER_SERVER_NAME PLUTAINER_EXTRA_ARGS PLUTAINER_RCON_PASSWORD
+  PLUTAINER_RCON_WHITELIST PLUTAINER_MAX_CLIENTS PLUTAINER_START_MAP
+  PLUTAINER_LOG_KEEP PLUTAINER_LOG_MAX_SIZE PLUTAINER_LOG_POLL_INTERVAL
+  PLUTAINER_LOG_PRUNE_DIRS PLUTAINER_DEDICATED
+  PLUTAINER_COD4X_AUTHORIZE_MODE PLUTAINER_COD4X_AUTH_TOKEN
+  PLUTAINER_STEAM_APP_ID PLUTAINER_STEAM_ATTEMPTS PLUTAINER_STEAM_BETA
+  PLUTAINER_STEAM_BETA_PASSWORD PLUTAINER_STEAM_GSLT
+  PLUTAINER_CS2_GSLT PLUTAINER_CS2_GAME_ALIAS PLUTAINER_CS2_LAN
+  PLUTAINER_SANDSTORM_MODE
+  PLUTAINER_NEBULA_VERSION PLUTAINER_NEBULA_MODS PLUTAINER_NEBULA_SAVE
+  PLUTAINER_NEBULA_UPS PLUTAINER_NEBULA_AUTO_PAUSE
+  PLUTAINER_NEBULA_SERVER_PASSWORD PLUTAINER_NEBULA_REMOTE_PASSWORD
+  "${!PLUTAINER_FLAG_DEFAULTS[@]}"
+)
+
+# Startup warnings for settings that would otherwise be silently ignored.
+# Warns, never holds (see the note on the flag table).
+plutainer_warn_settings() {
+  local name v known suggestion
+  for name in "${!PLUTAINER_FLAG_DEFAULTS[@]}"; do
+    [[ "$name" == PLUTAINER_GAME_BETA ]] && continue   # holds on its own
+    v="${!name:-}"
+    [[ -n "$v" && -z "$(plutainer_flag_value "$v")" ]] || continue
+    echo "[WARN] ${name}='${v}' is not true or false; using the default (${PLUTAINER_FLAG_DEFAULTS[$name]})." >&2
+    echo "       Accepted: true/false, 1/0, yes/no, on/off." >&2
+  done
+
+  while read -r name; do
+    for known in "${PLUTAINER_KNOWN_VARS[@]}"; do
+      [[ "$name" == "$known" ]] && continue 2
+    done
+    suggestion="$(plutainer_closest_var "$name")"
+    echo "[WARN] ${name} is set but Plutainer does not read it${suggestion:+; did you mean ${suggestion}?}" >&2
+  done < <(compgen -e | grep '^PLUTAINER_' || true)
+}
+
+# The known variable nearest to a misspelt one: same name with underscores
+# ignored, else the smallest edit distance under a third of its length.
+plutainer_closest_var() {
+  NAME="$1" KNOWN="${PLUTAINER_KNOWN_VARS[*]}" python3 - <<'PY'
+import os
+name, known = os.environ["NAME"], os.environ["KNOWN"].split()
+def dist(a, b):
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+squash = lambda s: s.replace("_", "")
+for k in known:
+    if squash(k) == squash(name):
+        print(k); raise SystemExit
+best = min(known, key=lambda k: dist(k, name))
+if dist(best, name) <= max(2, len(name) // 3):
+    print(best)
+PY
+}
+
+# --- Secrets in output --------------------------------------------------------
+#
+# Users are asked to post `docker logs` when they need help, so nothing that
+# prints a command line may print a credential. Masking is by value, which also
+# covers a secret passed through PLUTAINER_EXTRA_ARGS, plus by position for
+# arguments whose value comes from a config file rather than the environment.
+PLUTAINER_SECRET_VARS=(
+  PLUTO_SERVER_KEY PLUTAINER_RCON_PASSWORD PLUTAINER_COD4X_AUTH_TOKEN
+  PLUTAINER_STEAM_GSLT PLUTAINER_CS2_GSLT PLUTAINER_STEAM_BETA_PASSWORD
+  PLUTAINER_NEBULA_SERVER_PASSWORD PLUTAINER_NEBULA_REMOTE_PASSWORD
+)
+
+# Print "[INFO] Command: ..." for a command array with every secret masked.
+# Args: the command and its arguments.
+plutainer_print_command() {
+  local -a shown=()
+  local arg name secret redact_next=false
+  for arg in "$@"; do
+    if [[ "$redact_next" == true ]]; then
+      shown+=( "<redacted>" ); redact_next=false; continue
+    fi
+    for name in "${PLUTAINER_SECRET_VARS[@]}"; do
+      secret="${!name:-}"
+      [[ -n "$secret" ]] || continue
+      if [[ "$arg" == "$secret" ]]; then
+        arg="<redacted>"
+      elif (( ${#secret} >= 4 )); then
+        # Inside a longer argument (-Token=..., "pw"). Short values are only
+        # masked whole, or a one-letter password would blank every argument.
+        arg="${arg//"$secret"/<redacted>}"
+      fi
+    done
+    case "$arg" in
+      -GSLTToken=*) arg="-GSLTToken=<redacted>" ;;
+      +sv_setsteamaccount|+rcon_password|+sv_password|-password) redact_next=true ;;
+    esac
+    shown+=( "$arg" )
+  done
+  echo "[INFO] Command: ${shown[*]}"
+}
+
+# --- Version ------------------------------------------------------------------
+#
+# Written by the Dockerfile in its last layer from build args CI passes.
+plutainer_version_line() {
+  local f="/home/plutainer/.plutainer/VERSION" version="dev" revision="unknown"
+  if [[ -r "$f" ]]; then
+    version="$(sed -n 1p "$f")"
+    revision="$(sed -n 2p "$f")"
+  fi
+  echo "Plutainer ${version:-dev} (${revision:0:7}, $(uname -m))"
 }
 
 # Run the game binary in the foreground, then sleep 30s before letting the
@@ -211,6 +382,24 @@ plutainer_hook() {
   return 1
 }
 
+# For a step most games do not need. No hook is a silent success, where
+# plutainer_hook would warn on every healthy start.
+#
+# A hook that fails is reported and then ignored, exactly as the `|| true` this
+# replaces ignored it, minus the silence. It is deliberately still called from
+# an `||` list: that is what keeps `set -e` off inside the hook, as it always
+# has been, so a command inside one that returns non-zero cannot start killing a
+# server that ran fine before. A hook that must stop the start holds itself.
+plutainer_hook_optional() {
+  plutainer_hook_exists "$@" || return 0
+  local rc=0
+  plutainer_hook "$@" || rc=$?
+  if (( rc != 0 )); then
+    echo "[WARN] The ${2} step for ${GAME_NAME} returned ${rc}; carrying on. Output above may say why." >&2
+  fi
+  return 0
+}
+
 plutainer_hook_exists() {
   local family="$1" hook="$2"
   shift 2
@@ -255,10 +444,11 @@ plutainer_require_hooks() {
 # they are testing a beta would send them reporting the wrong build's bugs
 # upstream.
 plutainer_beta_requested() {
-  case "${PLUTAINER_GAME_BETA:-false}" in
-    true)     return 0 ;;
-    false|"") return 1 ;;
-    *) hold_indefinitely "PLUTAINER_GAME_BETA must be 'true' or 'false', not '${PLUTAINER_GAME_BETA}'." ;;
+  [[ -z "${PLUTAINER_GAME_BETA:-}" ]] && return 1
+  case "$(plutainer_flag_value "$PLUTAINER_GAME_BETA")" in
+    true)  return 0 ;;
+    false) return 1 ;;
+    *) hold_indefinitely "PLUTAINER_GAME_BETA must be true or false, not '${PLUTAINER_GAME_BETA}'." ;;
   esac
 }
 
@@ -293,8 +483,8 @@ plutainer_explain_retired_game() {
   return 1
 }
 
-# Populate GAME_TYPE, GAME_NAME, BASE_GAME, CONFIG_FILE, CUSTOM_PORT,
-# HEALTHCHECK_FLAG from PLUTAINER_*.
+# Populate GAME_TYPE, GAME_NAME, BASE_GAME, CONFIG_FILE, CUSTOM_PORT from
+# PLUTAINER_*.
 detect_game_type() {
   if [[ -z "${PLUTAINER_GAME:-}" ]]; then
     echo "[ERROR] No game specified. Set PLUTAINER_GAME (e.g. t6zm, iw4x, boiii)." >&2
@@ -323,9 +513,16 @@ detect_game_type() {
     nebula) nebula_resolve_game || return 1 ;;
   esac
 
+  # Resolved here, once, so the entry script, healthcheck.sh and rcon-cli cannot
+  # disagree about which file the server runs. The SteamCMD and Nebula tables
+  # apply their own defaults further down; the cod table's is applied here.
   CONFIG_FILE="${PLUTAINER_CONFIG_FILE:-}"
+  CONFIG_FILE_DEFAULTED=false
+  if [[ -z "$CONFIG_FILE" && "$GAME_TYPE" == cod && -n "${COD_DEFAULT_CONFIG:-}" ]]; then
+    CONFIG_FILE="$COD_DEFAULT_CONFIG"
+    CONFIG_FILE_DEFAULTED=true
+  fi
   CUSTOM_PORT="${PLUTAINER_PORT:-}"
-  HEALTHCHECK_FLAG="${PLUTAINER_HEALTHCHECK:-}"
 }
 
 # Set DEFAULT_PORT based on BASE_GAME (or the arg). SteamCMD games carry their
@@ -471,6 +668,7 @@ detect_legacy_env_vars() {
 #     ownership fix, return 1.
 check_volume_version() {
   V1_VOLUME_DETECTED=false
+  VOLUME_CHECK_REASON=""
   local marker="$PLUTAINER_APP_DIR/.plutainer-version"
 
   if [[ -f "$marker" ]]; then
@@ -478,7 +676,18 @@ check_volume_version() {
     v="$(cat "$marker" 2>/dev/null || echo "")"
     if [[ "$v" != "$PLUTAINER_VOLUME_VERSION" ]]; then
       echo "[ERROR] Volume marker reports version '$v'; this image expects '$PLUTAINER_VOLUME_VERSION'." >&2
-      echo "[ERROR] You appear to be running an older image against a newer volume, or vice-versa." >&2
+      VOLUME_CHECK_REASON="This volume is layout version '$v'; this image needs '$PLUTAINER_VOLUME_VERSION'."
+      if [[ "$v" =~ ^[0-9]+$ ]] && (( v > PLUTAINER_VOLUME_VERSION )); then
+        VOLUME_CHECK_REASON="A newer Plutainer has already upgraded this volume (layout $v); this image needs layout $PLUTAINER_VOLUME_VERSION. Use ghcr.io/ayymoss/plutainer:latest."
+        # The last v2 build is frozen and will meet volumes that a newer image
+        # has already upgraded, typically after someone pins back to :v2-final.
+        echo "[ERROR] A newer Plutainer has already upgraded this volume, and the upgrade is one way." >&2
+        echo "[ERROR] Use the image that upgraded it (ghcr.io/ayymoss/plutainer:latest), or restore" >&2
+        echo "[ERROR] the volume from a backup taken before the upgrade. The upgrade wrote a list of" >&2
+        echo "[ERROR] everything it moved to $PLUTAINER_APP_DIR/.plutainer-migration-v${v}.log." >&2
+      else
+        echo "[ERROR] You appear to be running an older image against a newer volume, or vice-versa." >&2
+      fi
       return 1
     fi
     ensure_volume_dirs
