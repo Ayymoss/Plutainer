@@ -41,6 +41,11 @@
 #
 
 PLUTAINER_VOLUME_VERSION=2
+# Layout markers this image can run besides its own. v3 moves user files into
+# app/ and leaves a symlink at each old path, which this image follows, so a v3
+# volume stays usable here: that is what makes pinning back to :v2-final a real
+# rollback. The marker is kept as written, never rewritten down.
+PLUTAINER_VOLUME_COMPATIBLE="3"
 PLUTAINER_APP_DIR="/home/plutainer/app"
 PLUTAINER_CONFIGS_DIR="$PLUTAINER_APP_DIR/configs"
 PLUTAINER_RUNTIME_DIR="$PLUTAINER_APP_DIR/runtime"
@@ -659,6 +664,7 @@ detect_legacy_env_vars() {
 # entrypoint.sh via print_v1_migration_block):
 #   - Marker present + matches PLUTAINER_VOLUME_VERSION: ensure expected dirs
 #     exist, return 0.
+#   - Marker in PLUTAINER_VOLUME_COMPATIBLE (a v3 volume): run it unchanged.
 #   - Marker present but version mismatch (e.g. future v3 marker under v2
 #     image): print specific error, return 1.
 #   - Marker absent + v1 layout dirs present: set V1_VOLUME_DETECTED=true,
@@ -674,6 +680,15 @@ check_volume_version() {
   if [[ -f "$marker" ]]; then
     local v
     v="$(cat "$marker" 2>/dev/null || echo "")"
+    if [[ " $PLUTAINER_VOLUME_COMPATIBLE " == *" $v "* ]]; then
+      # entrypoint.sh and the family script both run this check; say it once.
+      if [[ -z "${_PLUTAINER_VOLUME_NOTED:-}" ]]; then
+        echo "[INFO] Volume layout $v is from a newer Plutainer; this image runs it as it is." >&2
+        export _PLUTAINER_VOLUME_NOTED=1
+      fi
+      ensure_volume_dirs
+      return
+    fi
     if [[ "$v" != "$PLUTAINER_VOLUME_VERSION" ]]; then
       echo "[ERROR] Volume marker reports version '$v'; this image expects '$PLUTAINER_VOLUME_VERSION'." >&2
       VOLUME_CHECK_REASON="This volume is layout version '$v'; this image needs '$PLUTAINER_VOLUME_VERSION'."
@@ -683,8 +698,8 @@ check_volume_version() {
         # has already upgraded, typically after someone pins back to :v2-final.
         echo "[ERROR] A newer Plutainer has already upgraded this volume, and the upgrade is one way." >&2
         echo "[ERROR] Use the image that upgraded it (ghcr.io/ayymoss/plutainer:latest), or restore" >&2
-        echo "[ERROR] the volume from a backup taken before the upgrade. The upgrade wrote a list of" >&2
-        echo "[ERROR] everything it moved to $PLUTAINER_APP_DIR/.plutainer-migration-v${v}.log." >&2
+        echo "[ERROR] the volume from a backup taken before the upgrade. Anything the upgrade moved" >&2
+        echo "[ERROR] is listed in $PLUTAINER_APP_DIR/.plutainer-moves.log." >&2
       else
         echo "[ERROR] You appear to be running an older image against a newer volume, or vice-versa." >&2
       fi
