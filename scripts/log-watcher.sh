@@ -1,8 +1,8 @@
 #!/bin/bash
 #
-# Maintains stable symlinks at /home/plutainer/app/logs/<basename> pointing at
-# the active game log for that basename. Game logs move around per game/mod
-# (e.g. plutonium/storage/t5/mods/<mod>/logs/games_zm.log) and users create
+# Maintains a stable entry at /home/plutainer/app/logs/<basename> for the active
+# game log of that basename: a hardlink where it can, a symlink otherwise. Game
+# logs move around per game/mod (e.g. plutonium/storage/t5/mods/<mod>/logs/games_zm.log) and users create
 # arbitrarily named logs (e.g. games_koth.log), which makes IW4MAdmin
 # configuration brittle. This watcher surfaces every *.log under app/ in one
 # predictable flat directory.
@@ -14,9 +14,15 @@
 #     the newest mtime overall. Stale logs from prior sessions keep their old
 #     mtime and are ignored. Collisions across mod dirs resolve to the
 #     currently-written file (game only writes one at a time).
-#   - Symlinks are relative so they resolve the same from host, this
-#     container, or any sidecar container mounting the app/ volume.
-#   - Only repoint when target changes (idempotent, no fs churn).
+#   - Hardlinks (v3). A hardlink is the log itself under a second name, with a
+#     real size, so a sidecar can mount the whole logs/ directory: through a
+#     symlink in a mounted directory IW4MAdmin reads nothing, because the
+#     target is outside its mount. A file mount behaves as before (Docker pins
+#     the inode either way). Where ln cannot make one (the log is on another
+#     filesystem, e.g. a bind mount inside app/), a relative symlink instead,
+#     which resolves the same from host, this container or a sidecar.
+#   - Repoint when the active path changes, or when the game has replaced the
+#     file at that path (a hardlink would otherwise keep the old inode).
 #   - Startup heal: dangling symlinks from prior runs (target removed between
 #     restarts) are converted to empty stub files. Preserves presence so a
 #     sidecar like IW4MAdmin never sees a missing path and doesn't attempt to
@@ -40,14 +46,15 @@ fi
 
 mkdir -p "$STABLE_DIR"
 
-# Atomically place a symlink at $link -> $rel_target. Works whether $link
+# Atomically place a hardlink to $path at $link, or a symlink to $rel_target if
+# a hardlink is impossible. Works whether $link
 # currently does not exist, is a regular file (legacy stub), or is a symlink.
 # If $link is a directory (typically created by a sidecar bind-mounting a
 # non-existent log file, which makes Docker auto-create a dir on the host),
 # strip it first — mv -T refuses to replace a directory. Without this strip,
 # mv fails every poll and litters $STABLE_DIR with .XXX temp symlinks.
-place_symlink() {
-  local link="$1" rel_target="$2"
+place_link() {
+  local link="$1" path="$2" rel_target="$3"
   local tmp
   if [[ -d "$link" && ! -L "$link" ]]; then
     echo "[log-watcher] stray directory at $link (sidecar bind-mount artifact); removing"
@@ -58,9 +65,21 @@ place_symlink() {
       return 1
     fi
   fi
+  # Already a hardlink to this log (a restarted container: the poll loop's
+  # memory is new, the link is not). mv refuses to rename one name of a file
+  # over another ("are the same file"), so there is nothing to do.
+  if [[ -f "$link" && ! -L "$link" && "$link" -ef "$path" ]]; then
+    LINK_KIND=hardlink
+    return 0
+  fi
   tmp=$(mktemp -u -p "$STABLE_DIR" ".$(basename "$link").XXXXXX")
-  ln -s "$rel_target" "$tmp"
-  mv -Tf "$tmp" "$link"
+  if ln -- "$path" "$tmp" 2>/dev/null; then
+    LINK_KIND=hardlink
+  else
+    ln -s "$rel_target" "$tmp"
+    LINK_KIND="symlink (no hardlink possible: the log is on another mount)"
+  fi
+  mv -Tf "$tmp" "$link" || { rm -f -- "$tmp"; return 1; }
 }
 
 # Startup heal:
@@ -76,7 +95,7 @@ if compgen -G "$STABLE_DIR/.*" > /dev/null 2>&1; then
   for entry in "$STABLE_DIR"/.*; do
     base=$(basename "$entry")
     [[ "$base" == "." || "$base" == ".." ]] && continue
-    if [[ -L "$entry" && "$base" =~ ^\..+\.[A-Za-z0-9]{6}$ ]]; then
+    if [[ ( -L "$entry" || -f "$entry" ) && "$base" =~ ^\..+\.[A-Za-z0-9]{6}$ ]]; then
       echo "[log-watcher] removing orphan temp symlink: $base"
       rm -f -- "$entry"
     fi
@@ -239,7 +258,8 @@ fi
 # tens of thousands of files and gets walked every POLL_INTERVAL seconds
 # otherwise, for logs that belong to the game's own installer rather than to a
 # running server.
-declare -a PRUNE_ARGS=( -path "$STABLE_DIR" -prune )
+# Plutainer's own record of what the v3 upgrade moved is not a game log.
+declare -a PRUNE_ARGS=( -path "$STABLE_DIR" -prune -o -path "$APP_DIR/.plutainer-moves.log" -prune )
 if [[ -n "${PLUTAINER_LOG_PRUNE_DIRS:-}" ]]; then
   IFS=':' read -ra _prune_dirs <<< "$PLUTAINER_LOG_PRUNE_DIRS"
   for _dir in "${_prune_dirs[@]}"; do
@@ -269,12 +289,12 @@ while true; do
 
   for name in "${!NEWEST_PATH[@]}"; do
     path="${NEWEST_PATH[$name]}"
-    if [[ "$path" != "${CURRENT_TARGET[$name]:-}" ]]; then
-      link="$STABLE_DIR/$name"
+    link="$STABLE_DIR/$name"
+    if [[ "$path" != "${CURRENT_TARGET[$name]:-}" || ! "$link" -ef "$path" ]]; then
       rel_target=$(realpath --relative-to="$STABLE_DIR" "$path")
-      place_symlink "$link" "$rel_target"
+      place_link "$link" "$path" "$rel_target" || continue
       CURRENT_TARGET[$name]=$path
-      echo "[log-watcher] $name -> $rel_target"
+      echo "[log-watcher] $name -> $rel_target ($LINK_KIND)"
     fi
   done
 

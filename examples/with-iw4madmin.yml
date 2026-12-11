@@ -3,12 +3,11 @@
 # Three things make this work, and all three are easy to miss:
 #
 #   1. Every server has an RCON password (IW4MAdmin authenticates with it).
-#   2. IW4MAdmin mounts each server's LOG FILE, not a directory. Its reader
-#      checks the file's size to decide whether to read, and .NET reports a
-#      symlink's size as the length of the link text — so pointing it at
-#      Plutainer's logs/ symlink means it silently never reads an event.
-#      Mounting through logs/ makes Docker resolve the symlink at mount time,
-#      so the container sees a real file. See docs/iw4madmin.md.
+#   2. IW4MAdmin mounts each server's logs/ directory. Plutainer keeps a
+#      hardlink to the live log there, which IW4MAdmin reads like any file,
+#      and which follows a PLUTAINER_MOD switch. (Before v3 these were
+#      symlinks, which IW4MAdmin silently never reads; on :v2-final mount the
+#      log file instead.) See docs/iw4madmin.md.
 #   3. depends_on: service_healthy — IW4MAdmin aborts startup if a configured
 #      server doesn't answer, and IW4x can take minutes to download on a
 #      first run.
@@ -68,8 +67,8 @@ services:
       # The log FILE per server, read-only. The game server must be running
       # before this container starts, or Docker creates a directory here —
       # depends_on below handles that.
-      - ./t6zm-1/logs/games_zm.log:/gamelogs/t6zm-1/logs/games_zm.log:ro
-      - ./cod4x-1/logs/games_mp.log:/gamelogs/cod4x-1/logs/games_mp.log:ro
+      - ./t6zm-1/logs:/gamelogs/t6zm-1/logs:ro
+      - ./cod4x-1/logs:/gamelogs/cod4x-1/logs:ro
     depends_on:
       t6zm-1:
         condition: service_healthy

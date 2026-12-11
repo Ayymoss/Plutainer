@@ -155,5 +155,5 @@ echo
 if [[ "$DRY_RUN" == "true" ]]; then
   echo "[DRY-RUN] No changes made. Re-run without --dry-run to apply."
 else
-  echo "[OK] Migration complete. You can now start the v2 container."
+  echo "[OK] Migration complete. You can now start the container."
 fi

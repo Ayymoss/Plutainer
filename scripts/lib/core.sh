@@ -750,7 +750,7 @@ print_v1_migration_block() {
 
   cat >&2 <<'HEADER'
 ========================================================================
-[ERROR] Plutainer v2 cannot start against a v1 deployment.
+[ERROR] This Plutainer cannot start against a v1 deployment.
 
 Detected on this container:
 HEADER
@@ -777,7 +777,7 @@ PATH A — Stay on v1 (frozen, no further updates)
   start until you migrate.
 
 ────────────────────────────────────────────────────────────────────────
-PATH B — Migrate to v2 (recommended)
+PATH B — Migrate (recommended)
 
   1. docker compose down
 
@@ -785,7 +785,10 @@ PATH B — Migrate to v2 (recommended)
        docker run --rm \
          -v <YOUR_APP_VOLUME>:/home/plutainer/app \
          --entrypoint /home/plutainer/.plutainer/migrate-v1-to-v2.sh \
-         ghcr.io/ayymoss/plutainer:v2
+         ghcr.io/ayymoss/plutainer:latest
+
+     This brings it to the v2 layout; the server's first start then
+     finishes the upgrade to the current one by itself.
 
      <YOUR_APP_VOLUME> is the host path bound to /home/plutainer/app
      in your compose (e.g. ./t6zm-1).

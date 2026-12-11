@@ -119,7 +119,7 @@ Steam app `294420`. Config is `serverconfig.xml`, copied out of the installed se
 
 Administration is 7DTD's telnet console, not RCON. `PLUTAINER_RCON_PASSWORD` sets `TelnetPassword` and switches `TelnetEnabled` on, after which `rcon-cli` works normally.
 
-`PLUTAINER_USE_RAW_CONFIGS` and `PLUTAINER_MOD` do not apply. Put server mods in `app/runtime/steam/7dtd/Mods/`.
+`PLUTAINER_USE_RAW_CONFIGS` and `PLUTAINER_MOD` do not apply. Put server mods in `app/mods/`: 7DTD loads them from there (through `runtime/gamedata/7dtd/Mods`) before the ones SteamCMD installs. Mods put in `app/runtime/steam/7dtd/Mods/` under v2 keep loading from there and are not moved, because that folder also holds the mods Steam ships with the game.
 
 #### The Source games (`cs2`, `l4d2`, `hl2dm`)
 

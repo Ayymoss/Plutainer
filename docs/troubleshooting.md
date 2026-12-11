@@ -153,11 +153,13 @@ It aborts if a configured server doesn't answer, and IW4x can take minutes to do
 
 The classic cause: `ManualLogPath` points at a **symlink**. IW4MAdmin decides whether to read by comparing the log's size against last time, and .NET reports a symlink's size as the length of the link text — a constant. The difference is never positive, so it never reads a line, and it logs no error because nothing failed.
 
-Mount the **log file** rather than a directory, which makes Docker resolve Plutainer's `logs/` symlink at mount time:
+Since v3, `logs/` holds hardlinks and this cannot happen through it, unless the watcher says in `docker logs` that it fell back to a symlink (the log is on another mount). On `:v2-final`, or in that case, mount the **log file** rather than the directory, which makes Docker resolve the symlink at mount time:
 
 ```yaml
 - ./t6zm-1/logs/games_zm.log:/gamelogs/t6zm-1/logs/games_zm.log:ro
 ```
+
+If IW4MAdmin was set up with a single-file mount and you change `PLUTAINER_MOD`, recreate the IW4MAdmin container too: a file mount stays on the old mod's log. A `logs/` directory mount follows the switch.
 
 Full explanation in [IW4MAdmin](iw4madmin.md#the-symlink-trap-no-events-at-all).
 

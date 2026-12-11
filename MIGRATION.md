@@ -1,3 +1,30 @@
+# Migration: Plutainer v2 → v3
+
+v3 is `ghcr.io/ayymoss/plutainer:latest` and `:v3`. v2 is frozen at `:v2-final` (and `:v2`).
+
+**There is nothing to do.** Pull the new image and start it with the same compose file: no variable changes, no migration step. On the first start v3:
+
+- moves your scripts, mods and BOIII Workshop maps out of `runtime/` to `app/scripts`, `app/mods` and `app/usermaps`, leaving a link at each old path so the game (and anything else you pointed there) still finds them; IW4x playlists move into `app/configs/`. Each move is a rename, listed in `app/.plutainer-moves.log`. Details and the cases it leaves alone: [Your scripts, maps and mods](docs/volumes-and-configs.md#your-scripts-maps-and-mods);
+- writes `3` to `app/.plutainer-version`.
+
+Other changes:
+
+- **amd64 only.** On arm64, pin `ghcr.io/ayymoss/plutainer:v2-final`; an auto-updater pulling `:latest` there fails to pull and keeps the old container running.
+- **`docker stop` sends SIGTERM**, so 7 Days to Die, Insurgency: Sandstorm and Nebula save on stop without `stop_signal: SIGTERM` in compose (the line is harmless if you keep it). CoD servers still stop at once.
+- **`app/logs/` holds hardlinks** instead of symlinks, so a sidecar can mount the whole `logs/` directory. Mounting single files, as before, keeps working.
+
+To preview what the first start will move:
+
+```bash
+docker run --rm -e PLUTAINER_GAME=<game> [-e PLUTAINER_MOD=...]   -v <gamefiles>:/home/plutainer/gamefiles:ro -v <app volume>:/home/plutainer/app   --entrypoint /home/plutainer/.plutainer/migrate-v2-to-v3.sh ghcr.io/ayymoss/plutainer:v3 --dry-run
+```
+
+**Rolling back:** set the image to `ghcr.io/ayymoss/plutainer:v2-final`. It runs a v3 volume as it is, through the links. Two limits: v2 builds older than `:v2-final` refuse a v3 volume, and on BOIII a map that exists only in `app/usermaps` is not seen by v2 until you return to v3.
+
+**Coming from v1:** run the v1 migration below with the current image, then start normally; v3 finishes the upgrade itself.
+
+---
+
 # Migration: Plutainer v1 → v2
 
 Plutainer v2 is now published as `ghcr.io/ayymoss/plutainer:latest` (and `:v2` as a permanent alias). The previous v1 image is frozen at `ghcr.io/ayymoss/plutainer:v1-final` and `:v1`.

@@ -26,11 +26,12 @@
 # Args: <engine_path> <name under app/>
 adopt_user_dir() {
   local engine="$1" name="$2"
-  local app="$PLUTAINER_APP_DIR/$name" parent rel entry base clash=""
+  local app="$PLUTAINER_APP_DIR/$name" parent rel entry base clash="" app_dev_dir=""
   parent=$(dirname "$engine")
 
   if [[ -L "$engine" ]]; then
     if [[ "$(realpath -m "$engine")" == "$(realpath -m "$app")" ]]; then
+      [[ "${ADOPT_DRY_RUN:-}" == 1 ]] && { echo "[DRY-RUN] $engine: already linked to app/$name"; return 0; }
       mkdir -p "$app"
       return 0
     fi
@@ -46,11 +47,50 @@ adopt_user_dir() {
     return 0
   fi
 
-  mkdir -p "$parent" "$app" || return 0
+  if [[ "${ADOPT_DRY_RUN:-}" == 1 && ! -e "$engine" ]]; then
+    echo "[DRY-RUN] $engine: absent; would create app/$name and link it"
+    return 0
+  fi
+  if [[ "${ADOPT_DRY_RUN:-}" == 1 && ! -d "$app" ]]; then
+    : # the device check below needs app/; compare against app/ itself
+    app_dev_dir="$PLUTAINER_APP_DIR"
+  fi
+  [[ "${ADOPT_DRY_RUN:-}" == 1 ]] || mkdir -p "$parent" "$app" || return 0
 
   if [[ -d "$engine" ]]; then
-    if [[ "$(stat -c %d "$engine")" != "$(stat -c %d "$app")" ]]; then
+    if [[ "$(stat -c %d "$engine")" != "$(stat -c %d "${app_dev_dir:-$app}")" ]]; then
       echo "[WARN] $engine and app/$name are on different filesystems; leaving $name where it is." >&2
+      return 0
+    fi
+    # All or nothing: check everything a move needs before moving anything, and
+    # put back what was moved if a step still fails. A half-done move would leave
+    # some files in app/ that the engine no longer sees.
+    local why=""
+    if awk '{print $5}' /proc/self/mountinfo 2>/dev/null | grep -qF -- "$engine/"; then
+      why="something is mounted inside it"
+    elif [[ ! -w "$parent" || ! -w "$engine" ]]; then
+      why="this container cannot write to it"
+    elif [[ -n "$(find "$engine" -mindepth 1 -maxdepth 1 -type d ! -writable -print -quit 2>/dev/null)" ]]; then
+      why="a folder inside it is not writable by this container"
+    fi
+    if [[ -n "$why" ]]; then
+      echo "[WARN] Not moving $engine into app/$name: $why. Leaving it in use." >&2
+      return 0
+    fi
+    if [[ "${ADOPT_DRY_RUN:-}" == 1 ]]; then
+      local would=() c=()
+      shopt -s nullglob dotglob
+      for entry in "$engine"/*; do
+        [[ -L "$entry" && "$(readlink "$entry")" == "$PLUTAINER_SOURCE_DIR/"* ]] && continue
+        would+=("$(basename "$entry")")
+        [[ -e "$app/$(basename "$entry")" || -L "$app/$(basename "$entry")" ]] && c+=("$(basename "$entry")")
+      done
+      shopt -u nullglob dotglob
+      if (( ${#c[@]} )); then
+        echo "[DRY-RUN] $engine: would stay in use; both it and app/$name contain: ${c[*]}"
+      else
+        echo "[DRY-RUN] $engine: would move ${#would[@]} entries into app/$name and link it${would[*]:+ (${would[*]})}"
+      fi
       return 0
     fi
     # Links into the read-only mount are a mirror, rebuilt on every start, not
@@ -63,29 +103,52 @@ adopt_user_dir() {
     for entry in "$engine"/*; do
       [[ -e "$app/$(basename "$entry")" || -L "$app/$(basename "$entry")" ]] && clash+=" $(basename "$entry")"
     done
+    shopt -u nullglob dotglob
     if [[ -n "$clash" ]]; then
-      shopt -u nullglob dotglob
       echo "[WARN] Both $engine and app/$name contain:$clash" >&2
       echo "[WARN] Leaving $engine in use. Merge the two by hand, then empty or remove $engine." >&2
       return 0
     fi
+    local moved=()
+    shopt -s nullglob dotglob
     for entry in "$engine"/*; do
       base=$(basename "$entry")
-      if mv -T "$entry" "$app/$base"; then
-        printf '%s moved %s -> %s\n' "$(date -u +%FT%TZ)" "$entry" "$app/$base" >> "$PLUTAINER_APP_DIR/.plutainer-moves.log"
-      else
+      if ! mv -T "$entry" "$app/$base"; then
         shopt -u nullglob dotglob
-        echo "[WARN] Could not move $entry into app/$name; leaving $engine in use." >&2
+        _adopt_undo "$engine" "$app" "${moved[@]}"
+        echo "[WARN] Could not move $entry into app/$name; put back what had moved, leaving $engine in use." >&2
         return 0
       fi
+      moved+=("$base")
     done
     shopt -u nullglob dotglob
-    rmdir "$engine" || { echo "[WARN] Could not remove the emptied $engine; leaving it in use." >&2; return 0; }
+    if ! rmdir "$engine" || ! ln -sn "$(realpath -m --relative-to="$(realpath -m "$parent")" "$app")" "$engine"; then
+      [[ -L "$engine" ]] && rm -f "$engine"
+      _adopt_undo "$engine" "$app" "${moved[@]}"
+      echo "[WARN] Could not replace $engine with a link to app/$name; put everything back, leaving it in use." >&2
+      return 0
+    fi
+    for base in "${moved[@]}"; do
+      printf '%s moved %s -> %s
+' "$(date -u +%FT%TZ)" "$engine/$base" "$app/$base" >> "$PLUTAINER_APP_DIR/.plutainer-moves.log"
+    done
     echo "[INFO] Moved $name from $engine to app/$name (see app/.plutainer-moves.log)." >&2
+    return 0
   fi
 
   rel=$(realpath -m --relative-to="$(realpath -m "$parent")" "$app")
   ln -sn "$rel" "$engine" || echo "[WARN] Could not link $engine to app/$name." >&2
+}
+
+# Put entries moved by adopt_user_dir back where they were.
+# Args: <engine_path> <app_dir> <name>...
+_adopt_undo() {
+  local engine="$1" app="$2" base
+  shift 2
+  mkdir -p "$engine"
+  for base in "$@"; do
+    mv -T "$app/$base" "$engine/$base" || echo "[WARN] Could not put back $app/$base; it is in app/ now." >&2
+  done
 }
 
 # Symlink specific named entries from a source dir into a destination dir.
@@ -221,6 +284,30 @@ link_config_file() {
   fi
   target_rel=$(realpath --relative-to="$engine_dir" "$f")
   ln -sfn "$target_rel" "$link"
+}
+
+# Keep non-cfg files matching <glob> (IW4x's *.info playlists) in configs/ like
+# the cfgs: a real file at the engine dir is moved into configs/ unless one is
+# already there, then every configs/ match is linked back. Same raw-mode opt-out.
+# Args: <engine_dir> <glob>
+lift_and_link_extra_configs() {
+  plutainer_flag PLUTAINER_USE_RAW_CONFIGS && return 0
+  local engine_dir="$1" glob="$2" f names=()
+  mkdir -p "$PLUTAINER_CONFIGS_DIR"
+  shopt -s nullglob
+  for f in "$engine_dir"/$glob; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    if [[ -e "$PLUTAINER_CONFIGS_DIR/$(basename "$f")" ]]; then
+      echo "[WARN] $f and configs/$(basename "$f") both exist; using the engine copy. Delete one." >&2
+      continue
+    fi
+    mv "$f" "$PLUTAINER_CONFIGS_DIR/"       && printf '%s moved %s -> %s
+' "$(date -u +%FT%TZ)" "$f" "$PLUTAINER_CONFIGS_DIR/$(basename "$f")" >> "$PLUTAINER_APP_DIR/.plutainer-moves.log"
+  done
+  for f in "$PLUTAINER_CONFIGS_DIR"/$glob; do names+=("$(basename "$f")"); done
+  shopt -u nullglob
+  (( ${#names[@]} )) && link_named_configs "$engine_dir" "${names[@]}"
+  return 0
 }
 
 # link_configs for a server whose configs are not *.cfg: link the named files

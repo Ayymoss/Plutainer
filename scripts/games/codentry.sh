@@ -91,6 +91,9 @@ if ! plutainer_flag PLUTAINER_SKIP_SEED && [[ -n "$COD_SEED_KEY" ]]; then
 fi
 
 link_configs "$ENGINE_CONFIG_DIR" "$MOD_CONFIG_DIR"
+for _glob in $COD_EXTRA_CONFIGS; do
+  lift_and_link_extra_configs "$ENGINE_CONFIG_DIR" "$_glob"
+done
 
 # --- Validate ---------------------------------------------------------------
 # Optional: per-engine checks that need the staged and updated files.
