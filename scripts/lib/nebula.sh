@@ -203,6 +203,32 @@ nebula_prepare_storage() {
     }
   fi
   ln -sfn "$NEBULA_DOCUMENTS_DIR" "$wine_dsp"
+
+  nebula_seed_options
+}
+
+# DSP's own options.xml must exist before the first start. Without it the game
+# treats the start as a first launch and waits, before the main menu, on a
+# first-run step a headless server never gets past: one core spins in Unity's
+# frame loop and Nebula never logs "Loading game version". Measured on
+# 0.10.35: with no file (or one without VersionNumber) the port never opens;
+# with this one it listens in ~45s. The game fills in every other setting
+# itself, and a file that exists is never touched.
+nebula_seed_options() {
+  local options="$NEBULA_DOCUMENTS_DIR/options.xml"
+  [[ -e "$options" ]] && return 0
+  cat > "$options" <<'XML'
+<Options>
+  <CurrentVersion>
+    <VersionNumber>6</VersionNumber>
+  </CurrentVersion>
+  <Miscellaneous>
+    <Language>1033</Language>
+    <OpeningCinematic>1</OpeningCinematic>
+  </Miscellaneous>
+</Options>
+XML
+  echo "[INFO] Wrote a first-run options.xml for Dyson Sphere Program (English, intro skipped)."
 }
 
 # Set one BepInEx ConfigFile key without reserialising or discarding comments.
