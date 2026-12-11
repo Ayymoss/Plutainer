@@ -70,7 +70,7 @@ services:
       PLUTAINER_CONFIG_FILE: dedicated_sp.cfg
       PLUTAINER_PORT: "28963"
       PLUTO_SERVER_KEY: ${T5ZM_KEY}
-      # Mods are a path under the game files, e.g.:
+      # Put mods in ./t5zm-1/mods/ and name one, e.g.:
       # PLUTAINER_MOD: mods/Stairway_to_hell_bo1
 
   # T6 — Black Ops II. Multiplayer.
@@ -120,7 +120,6 @@ services:
 
   # --------------------------------------------------------------------- IW4x
   # Modern Warfare 2. No server key. First start downloads 1-2 GB.
-  # amd64 only — see docs/games.md#architecture-support.
   iw4x-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: iw4x-1
@@ -159,7 +158,7 @@ services:
       # PLUTAINER_AUTO_UPDATE: "false"
 
   # -------------------------------------------------------------------- CoD4x
-  # Modern Warfare. Multiplayer only, amd64 only. No Plutonium-style key, but
+  # Modern Warfare. Multiplayer only. No Plutonium-style key, but
   # a masterserver token is what gets you into the server browser (below).
   # The gamefiles mount needs only main/ and zone/.
   cod4x-1:
@@ -181,15 +180,14 @@ services:
 
   # ------------------------------------------------------------- SteamCMD
   # These install themselves. No gamefiles mount, no Steam login, no key.
-  # amd64 only. Budget the disk: CS2 ~67 GB, 7DTD ~17 GB, L4D2 ~9 GB, HL2:DM ~6 GB.
+  # Budget the disk: CS2 ~67 GB, 7DTD ~17 GB, L4D2 ~9 GB, HL2:DM ~6 GB.
 
   # 7 Days to Die. Native Linux server (Unity), telnet console.
   7dtd-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: 7dtd-1
     restart: unless-stopped
-    # The image stops with SIGKILL, which is right for the CoD engines but would
-    # cost 7DTD its world save. Ask for SIGTERM and give it time to finish.
+    # A stop asks the server to save its world first. Give it time to finish;
     # Docker still force-kills once the grace period expires.
     stop_grace_period: 90s
     ports:
@@ -238,7 +236,7 @@ services:
   # Left 4 Dead 2. Native Linux Source server, Valve RCON.
   # First start is slow: Valve only offers this app's content depot to Windows,
   # so Plutainer pulls it as Windows and then overlays the Linux binaries.
-  # ~9.2 GB. See docs/games.md#the-source-games-l4d2-hl2dm.
+  # ~9.2 GB. See docs/games.md#the-source-games-cs2-l4d2-hl2dm.
   l4d2-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: l4d2-1

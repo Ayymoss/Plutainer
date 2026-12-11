@@ -14,7 +14,7 @@ Copy the one that matches what you're doing, adjust the paths, `docker compose u
 ## The three things you must change
 
 1. **The gamefiles path** — `/opt/game-files/…` in most examples. Point it at your own copy. Nebula needs the DSP root but no Steam login; the SteamCMD games need no gamefiles mount.
-2. **`PLUTAINER_CONFIG_FILE`** — must name a config Plutainer seeds for that game ([list](../docs/games.md#at-a-glance)); the SteamCMD games default to their own config name.
+2. **`PLUTAINER_CONFIG_FILE`** — which config to run. Optional for most games (each has a default); required for `t4sp` and `boiii`, which serve two modes. Names are in [Games](../docs/games.md#at-a-glance).
 3. **Ports** — one server per port. Most games publish UDP; follow each example's port block.
 
 ## Secrets

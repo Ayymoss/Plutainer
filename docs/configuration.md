@@ -26,7 +26,7 @@ Plutonium games (`t4*`, `t5*`, `t6*`, `iw5mp`) also require `PLUTO_SERVER_KEY`.
 | `PLUTAINER_HEALTHCHECK` | `false` disables the healthcheck | `true` |
 | `PLUTAINER_SKIP_SEED` | `true` skips seeding default configs | `false` |
 | `PLUTAINER_USE_RAW_CONFIGS` | `true` puts cfg files directly at the engine path instead of `app/configs/` — see [Volumes & configs](volumes-and-configs.md#raw-configs-mode) | `false` |
-| `PLUTAINER_LOG_SYMLINKS` | `false` disables the `app/logs/` symlink watcher | `true` |
+| `PLUTAINER_LOG_SYMLINKS` | `false` disables the `app/logs/` link watcher | `true` |
 | `PLUTAINER_LOG_POLL_INTERVAL` | Seconds between log watcher polls | `2` |
 | `PLUTAINER_LOG_MAX_SIZE` | Rotate a game log once it reaches this size. Accepts `64M`, `1G`, or plain bytes. `0` disables rotation | `64M` |
 | `PLUTAINER_LOG_KEEP` | How many rotated copies to keep. `0` truncates without keeping one | `1` |

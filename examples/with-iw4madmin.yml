@@ -64,9 +64,8 @@ services:
       - ./IW4MAdmin/Localization:/app/Localization
       - ./IW4MAdmin/Database:/app/Database
       - ./IW4MAdmin/Log:/app/Log
-      # The log FILE per server, read-only. The game server must be running
-      # before this container starts, or Docker creates a directory here —
-      # depends_on below handles that.
+      # Each server's logs/ directory, read-only. ManualLogPath (below) names
+      # the log inside it. depends_on makes sure the log exists first.
       - ./t6zm-1/logs:/gamelogs/t6zm-1/logs:ro
       - ./cod4x-1/logs:/gamelogs/cod4x-1/logs:ro
     depends_on:

@@ -1,6 +1,6 @@
 # Plutainer
 
-Run a dedicated game server in Docker. One image, twelve games, configured with environment variables.
+Run a dedicated game server in Docker. One image, thirteen games, configured with environment variables.
 
 ```yaml
 services:
@@ -29,17 +29,19 @@ services:
 | Black Ops (T5) | `t5mp`, `t5sp` | Plutonium. Needs a **valid** server key — [see why](docs/games.md#t5-black-ops) |
 | Black Ops II (T6) | `t6mp`, `t6zm` | Plutonium. Needs a server key |
 | Modern Warfare 3 (IW5) | `iw5mp` | Plutonium. Needs a server key |
-| Modern Warfare 2 (IW4x) | `iw4x` | No key. amd64 only |
+| Modern Warfare 2 (IW4x) | `iw4x` | No key |
 | Black Ops III | `boiii` | Ezz BOIII. No key |
-| Modern Warfare (CoD4x) | `cod4x` | Multiplayer only, amd64 only. Needs a [masterserver token](docs/games.md#cod4x-modern-warfare) to appear in the server browser |
-| 7 Days to Die | `7dtd` | Native Linux server, amd64 only. Installed by SteamCMD; no gamefiles mount |
-| Counter-Strike 2 | `cs2` | Source 2, amd64 only. Installed by SteamCMD; ~67 GB. Needs a [GSLT](docs/games.md#the-source-games-cs2-l4d2-hl2dm) to be listed |
-| Left 4 Dead 2 | `l4d2` | Source engine, amd64 only. Installed by SteamCMD; no gamefiles mount |
-| Half-Life 2: Deathmatch | `hl2dm` | Source engine, amd64 only. Installed by SteamCMD; no gamefiles mount |
-| Insurgency: Sandstorm | `sandstorm` | Unreal Engine 4, amd64 only. Installed by SteamCMD; ~4.7 GB. Separate query port. Needs a [GSLT](docs/games.md#insurgency-sandstorm-sandstorm) to be listed |
+| Modern Warfare (CoD4x) | `cod4x` | Multiplayer only. Needs a [masterserver token](docs/games.md#cod4x-modern-warfare) to appear in the server browser |
+| 7 Days to Die | `7dtd` | Native Linux server. Installed by SteamCMD; no gamefiles mount |
+| Counter-Strike 2 | `cs2` | Source 2. Installed by SteamCMD; ~67 GB. Needs a [GSLT](docs/games.md#the-source-games-cs2-l4d2-hl2dm) to be listed |
+| Left 4 Dead 2 | `l4d2` | Source engine. Installed by SteamCMD; no gamefiles mount |
+| Half-Life 2: Deathmatch | `hl2dm` | Source engine. Installed by SteamCMD; no gamefiles mount |
+| Insurgency: Sandstorm | `sandstorm` | Unreal Engine 4. Installed by SteamCMD; ~4.7 GB. Separate query port. Needs a [GSLT](docs/games.md#insurgency-sandstorm-sandstorm) to be listed |
 | Dyson Sphere Program | `nebula` | Nebula multiplayer mod. Supply your owned DSP files; Plutainer supplies the headless runtime; TCP 8469 |
 
 Image: `ghcr.io/ayymoss/plutainer:latest`, amd64. arm64 hosts: pin `:v2-final`, the last arm64 build ([details](docs/games.md#architecture-support)).
+
+**Coming from v2?** v3 upgrades an existing volume by itself on first start; there is nothing to change. [What changed](MIGRATION.md).
 
 ## Documentation
 
@@ -54,14 +56,14 @@ Image: `ghcr.io/ayymoss/plutainer:latest`, amd64. arm64 hosts: pin `:v2-final`, 
 | Know when a server counts as healthy | [Healthcheck & restarts](docs/healthcheck.md) |
 | Fix something that's broken | **[Troubleshooting & FAQ](docs/troubleshooting.md)** |
 | Copy a working compose file | [Examples](examples/) |
-| Upgrade from v1 | [Migration guide](MIGRATION.md) |
+| Upgrade from v2 (automatic) or v1 | [Migration guide](MIGRATION.md) |
 
 ## What Plutainer does for you
 
 - **Writes a working config on first start.** Community defaults are seeded into `app/configs/`, and never overwrite files you've edited.
 - **Fetches the server binaries and mods.** Plutonium, IW4x and BOIII updaters run at startup; CoD4x ships in the image; the SteamCMD games install themselves; Nebula and its Thunderstore dependencies update together. You supply base game files only for the games that need them.
 - **Puts every config in one folder.** Edit `app/configs/whatever.cfg`; Plutainer symlinks it to wherever the engine expects it.
-- **Keeps logs findable.** `app/logs/` holds stable symlinks to the active log files, wherever the game moved them.
+- **Keeps logs findable.** `app/logs/` holds a stable link to each active log file, wherever the game moved them.
 - **Fails loudly, not endlessly.** A misconfiguration holds the container in `Up` with a readable error instead of a restart loop.
 - **Reports real health.** CoD and SteamCMD healthchecks require a loaded map; Nebula requires its game-owned listener without touching the WebSocket session. No RCON password required.
 

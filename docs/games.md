@@ -28,23 +28,23 @@ The `sp` tags are how Plutonium runs zombies/co-op: **T4 zombies is `t4sp`** wit
 
 Mounted read-only at `/home/plutainer/gamefiles`. One copy can be shared by any number of servers.
 
-**The SteamCMD games are the exception:** do not mount game files for `7dtd`, `cs2`, `l4d2` or `hl2dm`. Plutainer installs those servers anonymously through SteamCMD into `app/runtime/steam/<game>/`, and keeps everything you care about — worlds, saves, logs — in `app/runtime/gamedata/<game>/`, where a Steam update cannot reach it.
+**The SteamCMD games are the exception:** do not mount game files for `7dtd`, `cs2`, `l4d2`, `hl2dm` or `sandstorm`. Plutainer installs those servers anonymously through SteamCMD into `app/runtime/steam/<game>/`, and keeps everything you care about — worlds, saves, logs — in `app/runtime/gamedata/<game>/`, where a Steam update cannot reach it.
 
 **Nebula does use the mount.** Point it at the root of a legally owned Dyson Sphere Program installation, with `DSPGAME.exe` at the top. Plutainer mirrors those files read-only into a writable runtime tree, then installs BepInEx, Nebula and Nebula's exact dependency versions from Thunderstore. A host-side `BepInEx/` is deliberately ignored so the two mod installations cannot collide. No Steam credentials or extra compatibility files are required.
 
 ### Plutonium (T4, T5, T6, IW5)
 
-That game's base install. Plutonium's updater fetches its own binaries into `app/runtime/plutonium/` on first start (~500 MB).
+That game's base install: `zone/` and `main/` (T6: `zone/`). Plutainer checks for them before downloading anything. Plutonium's updater fetches its own binaries into `app/runtime/plutonium/` on first start (~500 MB).
 
 ### IW4x
 
 A stock MW2 install: `main/`, `zone/english/`, `zone/dlc/`, `binkw32.dll`, `localization.txt`, `mss32.dll`. `iw4mp.exe` is used if present but not needed: the launcher only checks that it exists, so Plutainer places an empty one when your mount has none.
 
-On first start `iw4x-launcher` fetches another 1–2 GB into `app/runtime/gamefiles/` — `iw4x.exe`, `iw4x.dll`, `zonebuilder.exe`, the `iw4x/` asset directory, all of `zone/patch/` and `zone/zonebuilder/`, and the DLC fastfiles. That download persists across container recreation.
+On first start `iw4x-launcher` fetches another 1–2 GB into `app/runtime/gamefiles/` — `iw4x.exe`, `iw4x.dll`, `zonebuilder.exe`, the `iw4x/` asset directory, and the patch, zonebuilder and DLC fastfiles (current launchers put these under `zone/iw4x/x86/` and `main/iw4x/x86/`). That download persists across container recreation.
 
 `zone/patch/` and `zone/zonebuilder/` belong entirely to the launcher — copies in your mount are ignored, so a slimmed install is fine. Client-only assets (`main/video/`, `logo.bmp`, `splash.bmp`) are unused; [`mxve/shrink-iw4x`](https://github.com/mxve/shrink-iw4x) strips those and the media inside `main/*.iwd`, taking a full install from ~15 GB to ~6 GB.
 
-> **Never put your own files in `zone/patch/` or `zone/zonebuilder/`.** A *symlink* there stops the launcher extracting at all, which silently disables updates. Custom scripts and assets go in `userraw/`, which the updater never touches.
+> **Never put your own files in `zone/patch/` or `zone/zonebuilder/`.** A *symlink* there stops the launcher extracting at all, which silently disables updates. Custom scripts go in `app/scripts/` (linked as `userraw/scripts`) and mods in `app/mods/`; the updater never touches either.
 
 **Every update check costs 5–6 GitHub API requests**, even when nothing has changed. GitHub allows 60 an hour without a token, shared by everything behind your public IP, and the launcher cannot take one, so restarting often (say, while tuning server settings) can run you out. Turn the check off and update when you choose:
 
@@ -65,7 +65,7 @@ docker restart <container>
 
 ### BOIII
 
-BO3 server files: `BlackOps3_UnrankedDedicatedServer.exe`, `zone/`, `machinecfg`, `codlogo.bmp`, and the `steam_api64` / `steamclient64` / `tier0_s64` / `vstdlib_s64` DLLs. Plutainer downloads `boiii.exe` itself and re-fetches only when upstream is newer.
+BO3 server files: `BlackOps3_UnrankedDedicatedServer.exe`, `zone/`, `machinecfg`, `codlogo.bmp`, and the `steam_api64` / `steamclient64` / `tier0_s64` / `vstdlib_s64` DLLs. Plutainer downloads `boiii.exe` itself and re-fetches it whenever it differs from the one BOIII's update server lists.
 
 Workshop maps go in `usermaps/<map name>/`, each holding that map's `workshop.json` and `zone/`. The directory is optional; when present it is mirrored into the volume, so one copy can serve several servers.
 
@@ -85,7 +85,7 @@ The desktop game calls `SteamAPI_Init` even in headless mode. Keeping a logged-i
 
 The default TCP port is `8469`. Publish TCP only. Nebula has no unauthenticated status protocol, so its healthcheck verifies that the listener accepts a connection; unlike the CoD and SteamCMD checks, it cannot prove a map/save is loaded.
 
-On a fresh volume, Plutainer creates a new game from `app/configs/nebulaGameDescSettings.cfg`. Later starts load the newest save automatically. Set `PLUTAINER_NEBULA_SAVE` to load a named save, or `PLUTAINER_NEBULA_NEW_GAME=true` to deliberately create another from the settings file. Saves and the matching `.server` player-data files persist under `app/runtime/gamedata/nebula/Dyson Sphere Program/Save/`; keep both when transferring a world.
+On a fresh volume, Plutainer creates a new game from `app/configs/nebulaGameDescSettings.cfg`. Later starts load the newest save automatically. The first start downloads the mods, sets up the Windows game under Wine and generates the world, so it can take several minutes and use more than 3 GiB of RAM. Set `PLUTAINER_NEBULA_SAVE` to load a named save, or `PLUTAINER_NEBULA_NEW_GAME=true` to deliberately create another from the settings file. Saves and the matching `.server` player-data files persist under `app/runtime/gamedata/nebula/Dyson Sphere Program/Save/`; keep both when transferring a world.
 
 `app/configs/` is the complete BepInEx config directory, so configs created by additional mods persist there too. `PLUTAINER_PORT`, `PLUTAINER_NEBULA_SERVER_PASSWORD`, `PLUTAINER_NEBULA_REMOTE_PASSWORD` and `PLUTAINER_NEBULA_AUTO_PAUSE` update Nebula's config without replacing unrelated settings.
 
@@ -125,8 +125,6 @@ Administration is 7DTD's telnet console, not RCON. `PLUTAINER_RCON_PASSWORD` set
 
 Ordinary `srcds` dedicated servers, and they behave identically: Plutainer seeds a minimal `server.cfg` and symlinks it into the install so your edits survive Steam updates. `PLUTAINER_SERVER_NAME` sets `hostname`, `PLUTAINER_RCON_PASSWORD` sets `rcon_password`, and `PLUTAINER_MAX_CLIENTS` / `PLUTAINER_START_MAP` control slots and the boot map. Administration is Valve's RCON over TCP on the game port.
 
-Adding another Source game — Day of Defeat, TF2, Garry's Mod — is a table row in `scripts/lib/steam.sh` plus four one-line hooks, not new code.
-
 **Plutainer takes over the depot's own `server.cfg`.** Several of these ship a stub config in the install directory; CS2's is 33 bytes reading `// Defaults in server_default.cfg`. Yours from `app/configs/` replaces it, and the original is kept beside it as `server.cfg.depot-original`. Without this the server would quietly run on stock settings while your config sat there looking correct.
 
 **CS2 specifics.** Set `PLUTAINER_STEAM_GSLT` (or the older `PLUTAINER_CS2_GSLT`) to a Game Server Login Token from <https://steamcommunity.com/dev/managegameservers> — same role as CoD4x's masterserver token: without it the server runs and accepts direct connections but never shows up in the browser. RCON needs no extra setup; Plutainer passes `-usercon` (CS2 refuses every RCON connection without it, regardless of password) and supplies the password on the command line as well as in your config, because CS2 starts RCON before it execs `server.cfg`.
@@ -135,7 +133,7 @@ One thing to know: `+game_alias competitive` makes CS2 exec its own `gamemode_co
 
 **L4D2 needs a two-phase install, and Plutainer does it for you.** Valve restricted anonymous Linux installation of app `222860`: every depot, *including the 9.5 GB content one*, is flagged `windows`, so a plain `app_update` on Linux fails with `Invalid platform`. This is an open Valve-side issue ([steam-for-linux#11522](https://github.com/ValveSoftware/steam-for-linux/issues/11522)) that also breaks [LinuxGSM](https://github.com/GameServerManagers/LinuxGSM/issues/4754), so if you have run L4D2 on Linux before and it stopped working, this is why.
 
-The fix is to pull the content as Windows and then re-run the update as Linux, which overlays the native binaries depot on top. Plutainer expresses that as `STEAM_INSTALL_PLATFORMS="windows linux"` in the game table. The result is a genuinely native server — `srcds_linux`, no Wine, no Steam account — that reports `os: Linux Dedicated`. It costs ~9.2 GB and a longer first start, since the Windows content is downloaded before the Linux binaries land on top.
+The fix is to pull the content as Windows and then re-run the update as Linux, which overlays the native binaries depot on top. The result is a genuinely native server — `srcds_linux`, no Wine, no Steam account — that reports `os: Linux Dedicated`. It costs ~9.2 GB and a longer first start, since the Windows content is downloaded before the Linux binaries land on top.
 
 #### Insurgency: Sandstorm (`sandstorm`)
 
@@ -163,9 +161,9 @@ ports:
   - "127.0.0.1:27015:27015/tcp"
 ```
 
-**Voice chat needs `network_mode: host`.** Sandstorm's voice is peer-to-peer (ICE) on a UDP port the server picks at random on every start, so it cannot be published, and behind Docker's NAT the server's connectivity checks to each client go unanswered — players see voice as disabled. On the host network the game, query and voice ports are all bound directly, which also makes the `ports:` section irrelevant. Measured: in bridge mode the server sent its checks from the container's `0.0.0.0:25150` with no reply; on the host network it binds a fresh port on the public address.
+**Voice chat needs `network_mode: host`.** Sandstorm's voice is peer-to-peer (ICE) on a UDP port the server picks at random on every start, so it cannot be published, and behind Docker's NAT the server's connectivity checks to each client go unanswered — players see voice as disabled. On the host network the game, query and voice ports are all bound directly, which also makes the `ports:` section irrelevant.
 
-On the host network the RCON listener is public unless you bind it. `ListenAddressOverride` is **ignored unless `bUseBroadcastAddress=False`** is set as well — measured, the listener stayed on `0.0.0.0` with the override alone:
+On the host network the RCON listener is public unless you bind it. `ListenAddressOverride` is **ignored unless `bUseBroadcastAddress=False`** is set as well; with the override alone the listener stays on `0.0.0.0`:
 
 ```ini
 [Rcon]
@@ -179,9 +177,9 @@ Give each server its own `ListenPort` when several share the host network. `rcon
 
 **The boot map is a travel URL.** `PLUTAINER_START_MAP` defaults to `Oilfield?Scenario=Scenario_Refinery_Checkpoint_Security` (the map name comes first, then the scenario). `PLUTAINER_SANDSTORM_MODE` appends `?Game=<mode>`, e.g. `CheckpointHardcore`, and `PLUTAINER_MAX_CLIENTS` appends `?MaxPlayers=`. The seeded `MapCycle.txt` names its mode on every line, so change `Mode="Checkpoint"` there too if you run another mode, or map votes will switch back. `PLUTAINER_SERVER_NAME` becomes `-hostname`.
 
-**Set `PLUTAINER_STEAM_GSLT`** to a Game Server Login Token for app `581320` (the game, not the server's `581330`) from <https://steamcommunity.com/dev/managegameservers>. Without one the server runs and accepts direct connections but is not listed. A token that Steam rejects is worse than none: the server starts and logs nothing unusual, but never answers queries, so it stays `unhealthy` and is not listed either (measured with a made-up token; removing it fixed both). Sandstorm also writes its full command line, token included, to its log and to `docker logs`; Plutainer masks its own copy of the command but cannot change the game's.
+**Set `PLUTAINER_STEAM_GSLT`** to a Game Server Login Token for app `581320` (the game, not the server's `581330`) from <https://steamcommunity.com/dev/managegameservers>. Without one the server runs and accepts direct connections but is not listed. A token that Steam rejects is worse than none: the server starts and logs nothing unusual, but never answers queries, so it stays `unhealthy` and is not listed either. Sandstorm also writes its full command line, token included, to its log and to `docker logs`; Plutainer masks its own copy of the command but cannot change the game's.
 
-**The server rewrites `Game.ini` when it shuts down cleanly.** Unreal writes its settings back from memory on exit. It writes through Plutainer's symlink, so `app/configs/Game.ini` keeps every value — but **ini comments do not survive**. This happens on every `docker stop` (measured: exit 0, link intact, values and RCON password kept, comments gone). Keep notes somewhere other than `Game.ini`. Bot counts are the usual edit:
+**The server rewrites `Game.ini` when it shuts down cleanly.** Unreal writes its settings back from memory on exit. It writes through Plutainer's symlink, so `app/configs/Game.ini` keeps every value — but **ini comments do not survive**. This happens on every `docker stop`. Keep notes somewhere other than `Game.ini`. Bot counts are the usual edit:
 
 ```ini
 [/Script/Insurgency.INSCoopMode]
@@ -307,10 +305,12 @@ On first start Plutainer copies a working config into `app/configs/`. Existing f
 
 These are vendored into the repository under `seed-configs/`, not downloaded at build time, so a build can't break because someone renamed a repo — which happens. Each game's `seed-configs/<game>/SOURCE` records the exact upstream commit.
 
-Plutainer makes three changes to what upstream ships, each marked with a `[Plutainer]` comment:
+Plutainer makes these changes to what upstream ships, each marked with a comment naming Plutainer:
 
 - **All passwords blanked** — `rcon_password`, `g_password`, `sv_privatePassword`. A password shipped in a public image is a password everyone knows: as an RCON password it invites strangers in, and as a *join* password it locks your own players out.
 - **Placeholder `rconWhitelistAdd` entries commented out** — they pointed at someone else's LAN and blocked the admin tools you'd actually connect. See [IW4MAdmin](iw4madmin.md#the-whitelist-rule-that-catches-everyone).
 - **`rcon_localhost_bypass` forced to `1`** where the cvar exists, so `rcon-cli` works from inside the container.
+- **IW4x `server.cfg` gets a stock-maps `sv_maprotation`.** Upstream ships it commented out, which would leave a first start with no map to load.
+- **BOIII's MP config execs `gamesettings_default.cfg`** before the gametype file, as the ZM config already does. Without it every class can spawn with fists.
 
 Maintainers: update them with `tools/refresh-seeds.sh` (all games) or `tools/refresh-seeds.sh t6 iw4x` (a subset), then commit the diff.

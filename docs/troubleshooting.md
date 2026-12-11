@@ -39,6 +39,10 @@ Usually caused by creating the directory with `sudo`.
 
 Your volume or your variables are from the old image. See [MIGRATION.md](../MIGRATION.md) — one `docker run` migrates the volume.
 
+### `A newer Plutainer has already upgraded this volume`
+
+v3 upgraded the volume, and you then started a v2 build older than `:v2-final`. Use `ghcr.io/ayymoss/plutainer:v2-final` to roll back, or `:latest` to stay on v3. See [Rolling back](../MIGRATION.md#migration-plutainer-v2--v3).
+
 ### First start is taking forever
 
 Expected. IW4x downloads 1–2 GB, Plutonium ~500 MB, BOIII a few MB, CoD4x nothing. `docker logs -f` shows progress. The healthcheck won't judge for five minutes.
@@ -151,7 +155,7 @@ It aborts if a configured server doesn't answer, and IW4x can take minutes to do
 
 ### IW4MAdmin is connected but sees no chat, joins or in-game commands
 
-The classic cause: `ManualLogPath` points at a **symlink**. IW4MAdmin decides whether to read by comparing the log's size against last time, and .NET reports a symlink's size as the length of the link text — a constant. The difference is never positive, so it never reads a line, and it logs no error because nothing failed.
+On `:v2-final`, or when the log watcher fell back to a symlink, the cause is that `ManualLogPath` points at a **symlink**. IW4MAdmin decides whether to read by comparing the log's size against last time, and .NET reports a symlink's size as the length of the link text — a constant. The difference is never positive, so it never reads a line, and it logs no error because nothing failed.
 
 Since v3, `logs/` holds hardlinks and this cannot happen through it, unless the watcher says in `docker logs` that it fell back to a symlink (the log is on another mount). On `:v2-final`, or in that case, mount the **log file** rather than the directory, which makes Docker resolve the symlink at mount time:
 
@@ -185,7 +189,7 @@ It doesn't. Seeding uses "copy only if absent", so an existing file is never tou
 
 ### What are the `// [Plutainer]` comments in my config?
 
-Three container-specific changes: passwords blanked, placeholder `rconWhitelistAdd` entries commented out, `rcon_localhost_bypass` forced on. Reasons in [Games](games.md#bundled-configs). Edit or revert them freely — they're your files.
+A few container-specific changes: passwords blanked, placeholder `rconWhitelistAdd` entries commented out, `rcon_localhost_bypass` forced on, plus a map rotation (IW4x) and a game-settings line (BOIII MP) the upstream configs lack. Reasons in [Games](games.md#bundled-configs). Edit or revert them freely — they're your files.
 
 ---
 
