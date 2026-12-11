@@ -39,6 +39,10 @@ Usually caused by creating the directory with `sudo`.
 
 Your volume or your variables are from the old image. See [MIGRATION.md](../MIGRATION.md) — one `docker run` migrates the volume.
 
+### `A newer Plutainer has already upgraded this volume`
+
+v3 upgraded the volume, and you then started a v2 build older than `:v2-final`. Use `ghcr.io/ayymoss/plutainer:v2-final` to roll back, or `:latest` to stay on v3. See [Rolling back](../MIGRATION.md#migration-plutainer-v2--v3).
+
 ### First start is taking forever
 
 Expected. IW4x downloads 1–2 GB, Plutonium ~500 MB, BOIII a few MB, CoD4x nothing. `docker logs -f` shows progress. The healthcheck won't judge for five minutes.
@@ -151,13 +155,15 @@ It aborts if a configured server doesn't answer, and IW4x can take minutes to do
 
 ### IW4MAdmin is connected but sees no chat, joins or in-game commands
 
-The classic cause: `ManualLogPath` points at a **symlink**. IW4MAdmin decides whether to read by comparing the log's size against last time, and .NET reports a symlink's size as the length of the link text — a constant. The difference is never positive, so it never reads a line, and it logs no error because nothing failed.
+On `:v2-final`, or when the log watcher fell back to a symlink, the cause is that `ManualLogPath` points at a **symlink**. IW4MAdmin decides whether to read by comparing the log's size against last time, and .NET reports a symlink's size as the length of the link text — a constant. The difference is never positive, so it never reads a line, and it logs no error because nothing failed.
 
-Mount the **log file** rather than a directory, which makes Docker resolve Plutainer's `logs/` symlink at mount time:
+Since v3, `logs/` holds hardlinks and this cannot happen through it, unless the watcher says in `docker logs` that it fell back to a symlink (the log is on another mount). On `:v2-final`, or in that case, mount the **log file** rather than the directory, which makes Docker resolve the symlink at mount time:
 
 ```yaml
 - ./t6zm-1/logs/games_zm.log:/gamelogs/t6zm-1/logs/games_zm.log:ro
 ```
+
+If IW4MAdmin was set up with a single-file mount and you change `PLUTAINER_MOD`, recreate the IW4MAdmin container too: a file mount stays on the old mod's log. A `logs/` directory mount follows the switch.
 
 Full explanation in [IW4MAdmin](iw4madmin.md#the-symlink-trap-no-events-at-all).
 
@@ -183,23 +189,15 @@ It doesn't. Seeding uses "copy only if absent", so an existing file is never tou
 
 ### What are the `// [Plutainer]` comments in my config?
 
-Three container-specific changes: passwords blanked, placeholder `rconWhitelistAdd` entries commented out, `rcon_localhost_bypass` forced on. Reasons in [Games](games.md#bundled-configs). Edit or revert them freely — they're your files.
+A few container-specific changes: passwords blanked, placeholder `rconWhitelistAdd` entries commented out, `rcon_localhost_bypass` forced on, plus a map rotation (IW4x) and a game-settings line (BOIII MP) the upstream configs lack. Reasons in [Games](games.md#bundled-configs). Edit or revert them freely — they're your files.
 
 ---
 
 ## Architecture
 
-### `PLUTAINER_GAME=iw4x` refuses to start on arm64
+### `no matching manifest for linux/arm64`
 
-Known and expected — upstream's launcher doesn't build for arm64 right now ([iw4x/launcher#76](https://github.com/iw4x/launcher/issues/76)). It resumes automatically when upstream is fixed. Everything except CoD4x works on arm64.
-
-### CoD4x refuses to start on arm64
-
-Permanent, not a bug: its server is a 32-bit x86 Linux binary and cannot execute on arm64.
-
-### A SteamCMD game refuses to start on arm64
-
-Expected: `SteamCMD is not present in this image`. Valve ships SteamCMD as x86_64 only, so every SteamCMD game (`7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`) needs the amd64 image.
+From v3 the image is amd64 only. On an arm64 host, pin `ghcr.io/ayymoss/plutainer:v2-final`, the last build published for arm64. It runs the Plutonium games and BOIII there. See [Games](games.md#architecture-support).
 
 ---
 
@@ -223,17 +221,13 @@ Check `PLUTAINER_STEAM_GSLT`. A token Steam rejects (a typo, revoked, or issued 
 
 ### My world wasn't saved when I stopped the container
 
-Add `stop_signal: SIGTERM` and `stop_grace_period: 90s` to that service. The image's default is `SIGKILL`, which is instant and right for the Call of Duty engines but gives a world-based game no chance to save. See [Healthcheck](healthcheck.md#restart-behaviour).
+Check the compose file for `stop_signal: SIGKILL`, which skips the save, and remove it. Otherwise the server needed longer than the 10-second default: set `stop_grace_period: 90s`. See [Healthcheck](healthcheck.md#restart-behaviour).
 
-For Nebula, the wrapper converts that stop request to SIGINT because Nebula documents Ctrl+C as its save-and-exit path. Its emergency fallback is the last autosave.
+For Nebula, Plutainer converts the stop request to SIGINT because Nebula documents Ctrl+C as its save-and-exit path. Its emergency fallback is the last autosave.
 
 ### The disk filled up
 
 The SteamCMD install lives in your app volume, not the image — 7DTD alone is ~17 GB. Point the volume somewhere with room; `app/runtime/steam/<game>/` is the large part, and it can be deleted and re-downloaded without losing worlds or configs.
-
-### `no matching manifest for linux/arm64`
-
-You pulled `:edge`, which is amd64-only. Use `:latest`. If `:latest` is also amd64-only, an arm64 build failed — check `docker manifest inspect ghcr.io/ayymoss/plutainer:latest`.
 
 ---
 

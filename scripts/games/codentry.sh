@@ -67,6 +67,15 @@ cod_check_gamefiles
 
 mkdir -p "$PLUTAINER_GAMEFILES_DIR" "$PLUTAINER_CONFIGS_DIR" "$PLUTAINER_APP_DIR/logs"
 
+# --- User directories -------------------------------------------------------
+# Scripts and Workshop maps live in app/ and the engine path links there. On a
+# volume from v2 this moves them once. Before staging, so a stage hook that
+# fills one of these paths writes into app/. From an || list on purpose: a
+# failure here must leave the server running from the old path, never stop it.
+for _entry in $COD_USER_DIRS; do
+  adopt_user_dir "${_entry%%=*}" "${_entry#*=}" || true
+done
+
 # --- Game files -------------------------------------------------------------
 echo "[INFO] Linking game files..."
 plutainer_hook cod stage "${COD_HOOKS[@]}"
@@ -82,6 +91,9 @@ if ! plutainer_flag PLUTAINER_SKIP_SEED && [[ -n "$COD_SEED_KEY" ]]; then
 fi
 
 link_configs "$ENGINE_CONFIG_DIR" "$MOD_CONFIG_DIR"
+for _glob in $COD_EXTRA_CONFIGS; do
+  lift_and_link_extra_configs "$ENGINE_CONFIG_DIR" "$_glob"
+done
 
 # --- Validate ---------------------------------------------------------------
 # Optional: per-engine checks that need the staged and updated files.

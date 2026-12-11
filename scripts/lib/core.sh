@@ -37,15 +37,15 @@
 #       gamedata/<game>/               # Worlds, saves, mods — never
 #                                      # touched by SteamCMD.        [Steam family]
 #       nebula/<game>/                 # Writable DSP + BepInEx overlay.
-#     .plutainer-version               # Layout marker (contains "2").
+#     .plutainer-version               # Layout marker (contains "3").
 #
 
-PLUTAINER_VOLUME_VERSION=2
-# Layout markers this image can run besides its own. v3 moves user files into
-# app/ and leaves a symlink at each old path, which this image follows, so a v3
-# volume stays usable here: that is what makes pinning back to :v2-final a real
-# rollback. The marker is kept as written, never rewritten down.
-PLUTAINER_VOLUME_COMPATIBLE="3"
+# Volume layout version, written to app/.plutainer-version and shown beside the
+# logo as the major version: the two move together. 3 adds app/scripts,
+# app/usermaps and app/mods (adopt_user_dir). The last v2 build (:v2-final)
+# accepts a 3 marker and runs the volume through the links, so rolling back
+# still works; v2 builds older than that refuse it.
+PLUTAINER_VOLUME_VERSION=3
 PLUTAINER_APP_DIR="/home/plutainer/app"
 PLUTAINER_CONFIGS_DIR="$PLUTAINER_APP_DIR/configs"
 PLUTAINER_RUNTIME_DIR="$PLUTAINER_APP_DIR/runtime"
@@ -268,17 +268,11 @@ launch_game() {
 
 # As launch_game, but forwards SIGTERM to the game so it can shut down cleanly.
 #
-# Why this is separate rather than folded into launch_game: SIGKILL cannot be
-# trapped, so a game that must flush state on stop can only be served by the
-# container receiving SIGTERM — which means changing the image's STOPSIGNAL for
-# everything, or letting the one game that needs it ask for SIGTERM per service:
-#
-#     stop_signal: SIGTERM
-#     stop_grace_period: 90s
-#
-# The second costs one line in a compose file and changes nothing for the seven
-# CoD servers people are already running, so that is what we do. Without those
-# lines the container still stops correctly — instantly, without the clean save.
+# The image stops with SIGTERM under catatonit (see the Dockerfile). launch_game
+# sets no trap, so SIGTERM simply ends the script and the container with it:
+# the Call of Duty servers have nothing to save. This wrapper is for the games
+# that do: it backgrounds the child, traps TERM/INT, forwards the signal and
+# waits for the save.
 #
 # The hang case needs no code: docker sends SIGKILL itself once
 # stop_grace_period expires, so a game that ignores SIGTERM cannot wedge a stop.
@@ -664,7 +658,6 @@ detect_legacy_env_vars() {
 # entrypoint.sh via print_v1_migration_block):
 #   - Marker present + matches PLUTAINER_VOLUME_VERSION: ensure expected dirs
 #     exist, return 0.
-#   - Marker in PLUTAINER_VOLUME_COMPATIBLE (a v3 volume): run it unchanged.
 #   - Marker present but version mismatch (e.g. future v3 marker under v2
 #     image): print specific error, return 1.
 #   - Marker absent + v1 layout dirs present: set V1_VOLUME_DETECTED=true,
@@ -680,14 +673,17 @@ check_volume_version() {
   if [[ -f "$marker" ]]; then
     local v
     v="$(cat "$marker" 2>/dev/null || echo "")"
-    if [[ " $PLUTAINER_VOLUME_COMPATIBLE " == *" $v "* ]]; then
-      # entrypoint.sh and the family script both run this check; say it once.
-      if [[ -z "${_PLUTAINER_VOLUME_NOTED:-}" ]]; then
-        echo "[INFO] Volume layout $v is from a newer Plutainer; this image runs it as it is." >&2
-        export _PLUTAINER_VOLUME_NOTED=1
+    # A v2 volume upgrades in place: the layout change itself (user files into
+    # app/) is adopt_user_dir's, on every start, so all that happens here is the
+    # marker. :v2-final accepts 3, so this does not strand a rollback.
+    if [[ "$v" == 2 ]]; then
+      ensure_volume_dirs || return 1
+      if ! { echo "$PLUTAINER_VOLUME_VERSION" > "$marker"; } 2>/dev/null; then
+        explain_unwritable_volume
+        return 1
       fi
-      ensure_volume_dirs
-      return
+      echo "[INFO] Upgraded volume layout 2 -> $PLUTAINER_VOLUME_VERSION. To roll back, use ghcr.io/ayymoss/plutainer:v2-final." >&2
+      return 0
     fi
     if [[ "$v" != "$PLUTAINER_VOLUME_VERSION" ]]; then
       echo "[ERROR] Volume marker reports version '$v'; this image expects '$PLUTAINER_VOLUME_VERSION'." >&2
@@ -715,13 +711,13 @@ check_volume_version() {
     return 1
   fi
 
-  # Fresh volume — initialise v2.
+  # Fresh volume — initialise at the current layout.
   ensure_volume_dirs || return 1
   if ! { echo "$PLUTAINER_VOLUME_VERSION" > "$marker"; } 2>/dev/null; then
     explain_unwritable_volume
     return 1
   fi
-  echo "[INFO] Initialised fresh v2 volume at $PLUTAINER_APP_DIR"
+  echo "[INFO] Initialised fresh layout $PLUTAINER_VOLUME_VERSION volume at $PLUTAINER_APP_DIR"
 }
 
 # Create the v2 top-level dirs, or explain why the volume is not writable.
@@ -754,7 +750,7 @@ print_v1_migration_block() {
 
   cat >&2 <<'HEADER'
 ========================================================================
-[ERROR] Plutainer v2 cannot start against a v1 deployment.
+[ERROR] This Plutainer cannot start against a v1 deployment.
 
 Detected on this container:
 HEADER
@@ -781,7 +777,7 @@ PATH A — Stay on v1 (frozen, no further updates)
   start until you migrate.
 
 ────────────────────────────────────────────────────────────────────────
-PATH B — Migrate to v2 (recommended)
+PATH B — Migrate (recommended)
 
   1. docker compose down
 
@@ -789,7 +785,10 @@ PATH B — Migrate to v2 (recommended)
        docker run --rm \
          -v <YOUR_APP_VOLUME>:/home/plutainer/app \
          --entrypoint /home/plutainer/.plutainer/migrate-v1-to-v2.sh \
-         ghcr.io/ayymoss/plutainer:v2
+         ghcr.io/ayymoss/plutainer:latest
+
+     This brings it to the v2 layout; the server's first start then
+     finishes the upgrade to the current one by itself.
 
      <YOUR_APP_VOLUME> is the host path bound to /home/plutainer/app
      in your compose (e.g. ./t6zm-1).

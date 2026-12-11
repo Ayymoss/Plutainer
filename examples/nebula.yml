@@ -12,7 +12,6 @@ services:
 
     # Lets Plutainer invoke Nebula's Ctrl+C save-and-exit path. Docker still
     # force-kills the process when the grace period expires.
-    stop_signal: SIGTERM
     stop_grace_period: 90s
 
     ports:

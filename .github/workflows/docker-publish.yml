@@ -1,29 +1,13 @@
 name: Build and Push Docker Image
 
-# Multi-arch build pattern from the official Docker docs:
-# https://docs.docker.com/build/ci/github-actions/multi-platform/
+# One job: build the amd64 image and push its tags. v3 is amd64-only; the last
+# multi-arch build is frozen as :v2-final (and :v2).
 #
-# Two-stage:
-#   1. `build` matrix runs each platform on its native runner in parallel.
-#      Pushes a single-platform image by digest only (no human tag).
-#      Saves the digest as a workflow artifact.
-#   2. `merge` downloads whichever digest artifacts exist, generates the tag
-#      list once, and uses `docker buildx imagetools create` to stitch the
-#      per-platform digests into a single manifest published as :latest, :v2,
-#      and any release/PR/sha-derived tags.
-#
-# Why: native arm64 runners avoid the 60-90 min QEMU emulation cost while
-# still producing a standard multi-arch manifest so users pull :latest and
-# get the right platform automatically.
-#
-# arm64 is best-effort (`optional: true` + `continue-on-error`). It has no
-# upstream iw4x-launcher binary so it compiles from source, which leaves it
-# exposed to upstream build breakage we cannot pin around. When it fails,
-# amd64 still publishes and `merge` emits a warning rather than blocking the
-# release. amd64 is required: no amd64 digest means no publish at all.
-#
-# :edge is published straight from the amd64 job for fast iteration, so
-# testing never waits on arm64. It is single-platform by design.
+# The `production` environment gates the whole job, so a push waits for
+# approval before it spends any runner minutes, and nothing reaches :latest
+# without it. There is deliberately no pull-request build and no schedule:
+# runner minutes are limited and shared with other projects. Build and test
+# locally (docker build) before merging.
 
 on:
   push:
@@ -34,44 +18,22 @@ on:
       - 'CLAUDE.md'
       - 'LICENSE'
       - '.dockerignore'
+      - 'docs/**'
+      - 'examples/**'
   release:
     types: [published]
-  # The GHA cache evicts after 7 idle days, and a cold arm64 job has to compile
-  # the build2 toolchain and the launcher from source (~20 min vs ~3 min warm).
-  # A weekly run keeps the cache alive so it never goes cold in practice.
-  schedule:
-    - cron: '0 4 * * 1'
   workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
-  # Must be lowercase — buildx push-by-digest does NOT auto-lowercase like
-  # metadata-action's `images:` field. github.repository is "Ayymoss/Plutainer"
-  # which fails with "invalid reference format". Hardcode the lowercase form.
+  # Lowercase on purpose: github.repository is "Ayymoss/Plutainer", which is
+  # not a valid image reference.
   IMAGE_NAME: ayymoss/plutainer
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux/amd64
-            runs-on: ubuntu-latest
-            dockerfile: Dockerfile
-            arch: amd64
-            optional: false
-          - platform: linux/arm64
-            runs-on: ubuntu-24.04-arm
-            dockerfile: Dockerfile.arm64
-            arch: arm64
-            # Best-effort: arm64 has no upstream iw4x-launcher binary, so it
-            # compiles from source and is exposed to upstream build breakage
-            # we cannot pin around (see README "Architecture support"). A
-            # failure here must not block publishing the amd64 image.
-            optional: true
-    runs-on: ${{ matrix.runs-on }}
-    continue-on-error: ${{ matrix.optional }}
+  publish:
+    runs-on: ubuntu-latest
+    environment: production
 
     permissions:
       contents: read
@@ -91,135 +53,47 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Both Dockerfiles pull the iw4x-launcher from upstream inside a RUN, so
-      # their layer cache key never changes on its own and an upstream fix (or
-      # a new release) stays invisible until the cache is evicted. Feed the
-      # resolved upstream ref in as a build arg so the cache tracks it: the
-      # release tag for amd64's prebuilt binary, the commit SHA for arm64's
-      # source build.
-      - name: Resolve upstream iw4x-launcher ref
+      # The Dockerfile downloads the iw4x-launcher inside a RUN, so its layer
+      # cache key never changes on its own and a new upstream release would stay
+      # invisible until eviction. The resolved tag keys the cache, and the
+      # Dockerfile builds the download URL from it (never an api.github.com call
+      # inside the build, which a shared runner gets rate-limited on).
+      - name: Resolve upstream iw4x-launcher release
         id: launcher_ref
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ matrix.arch }}" = "arm64" ]; then
-            ref=$(gh api repos/iw4x/launcher/commits/main --jq '.sha')
-          else
-            ref=$(gh api repos/iw4x/launcher/releases/latest --jq '.tag_name')
-          fi
+          ref=$(gh api repos/iw4x/launcher/releases/latest --jq '.tag_name')
           echo "resolved upstream ref: $ref"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push by digest
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: ${{ matrix.dockerfile }}
-          platforms: ${{ matrix.platform }}
-          build-args: |
-            IW4X_LAUNCHER_REF=${{ steps.launcher_ref.outputs.ref }}
-            PLUTAINER_VERSION=${{ github.ref_name }}
-            PLUTAINER_REVISION=${{ github.sha }}
-          outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
-          cache-from: type=gha,scope=${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
-          # Attestations produce untagged manifest entries in GHCR. Off to
-          # keep the package page clean. Re-enable per-arg if/when we want
-          # SBOM / provenance signing.
-          provenance: false
-          sbom: false
-
-      # Publish a tagged amd64-only image straight from this job so iterating
-      # never waits on the (much slower) arm64 build. :edge is deliberately
-      # single-platform — pulling it on an arm64 host fails with a platform
-      # mismatch. :latest and :v2 remain the multi-arch tags.
-      - name: Tag amd64-only :edge for fast iteration
-        if: matrix.arch == 'amd64'
-        run: |
-          docker buildx imagetools create \
-            -t ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:edge \
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
-
-      - name: Export digest
-        run: |
-          mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "/tmp/digests/${digest#sha256:}"
-
-      - name: Upload digest
-        uses: actions/upload-artifact@v4
-        with:
-          name: digests-${{ matrix.arch }}
-          path: /tmp/digests/*
-          if-no-files-found: error
-          retention-days: 1
-
-  merge:
-    needs: build
-    runs-on: ubuntu-latest
-    environment: production
-
-    permissions:
-      contents: read
-      packages: write
-
-    steps:
-      # Not merge-multiple: keeping one subdirectory per artifact is what lets
-      # the next step tell which platforms actually built.
-      - name: Download digests
-        uses: actions/download-artifact@v4
-        with:
-          path: /tmp/digests
-          pattern: digests-*
-
-      - name: Check platform coverage
-        run: |
-          if [ ! -d /tmp/digests/digests-amd64 ]; then
-            echo "::error::amd64 digest missing — refusing to publish."
-            exit 1
-          fi
-          if [ -d /tmp/digests/digests-arm64 ]; then
-            echo "Publishing multi-arch: amd64 + arm64."
-            echo "Published **amd64 + arm64**." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::arm64 unavailable — :latest/:v2 will be amd64-only. See README 'Architecture support'."
-            {
-              echo "### :warning: amd64-only publish"
-              echo "The arm64 build did not produce a digest, so \`:latest\`/\`:v2\` carry amd64 only."
-              echo "Pulling them on an arm64 host will fail with a platform mismatch."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to the GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # :v2 is frozen at the last v2 build and must never move again;
+          # :v3 tracks this major version alongside :latest.
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=v2,enable={{is_default_branch}}
+            type=raw,value=v3,enable={{is_default_branch}}
             type=ref,event=tag
-            type=ref,event=pr
             type=sha
 
-      # Digests now live one level down (/tmp/digests/digests-<arch>/<digest>),
-      # so collect them with find rather than a cwd glob.
-      - name: Create manifest list and push
-        run: |
-          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(find /tmp/digests -type f -printf '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@sha256:%f ')
-
-      - name: Inspect image
-        run: |
-          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            IW4X_LAUNCHER_REF=${{ steps.launcher_ref.outputs.ref }}
+            PLUTAINER_VERSION=${{ github.ref_name }}
+            PLUTAINER_REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=amd64
+          cache-to: type=gha,mode=max,scope=amd64
+          # Attestations add untagged manifest entries to the GHCR package page.
+          provenance: false
+          sbom: false

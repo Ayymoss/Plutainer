@@ -6,7 +6,7 @@ Getting one server running, start to finish. Budget ten minutes, most of it wait
 
 You need three things:
 
-1. **Docker and Docker Compose** on a Linux host.
+1. **Docker and Docker Compose** on an x86_64 (amd64) Linux host. On arm64, see [Architecture support](games.md#architecture-support).
 2. **The base game files**, which you must own — for the Call of Duty engines and Dyson Sphere Program/Nebula. The SteamCMD games install themselves and need no gamefiles mount. What exactly each game needs is in [Games](games.md).
 3. **A server key or token**, depending on the game:
    - **T4, T5, T6, IW5** need a Plutonium server key, free from <https://platform.plutonium.pw/serverkeys>. The server will not start without one.
@@ -25,7 +25,7 @@ Anywhere on the host. They're mounted read-only, so they can be shared by as man
   IW4xServerFiles/
 ```
 
-Skip this step for the SteamCMD games (`7dtd`, `cs2`, `l4d2`, `hl2dm`). For Nebula, use the root of your Dyson Sphere Program installation, with `DSPGAME.exe` directly inside it.
+Skip this step for the SteamCMD games (`7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`). For Nebula, use the root of your Dyson Sphere Program installation, with `DSPGAME.exe` directly inside it.
 
 ## 2. Write a compose file
 
@@ -74,7 +74,7 @@ docker compose up -d
 docker compose logs -f
 ```
 
-**First start takes a while.** Plutonium downloads ~500 MB, IW4x 1–2 GB, 7DTD about 17 GB. Nebula downloads its mod plus dependencies, initializes the Windows game under Wine, and creates a new save; on modest hardware its first boot can take several minutes and use more than 3 GiB RAM. CoD4x is ready in under a minute since everything ships in the image. The healthcheck allows five minutes before it starts judging.
+**First start takes a while.** Plutonium downloads ~500 MB, so a few minutes is normal; other games vary from under a minute to much longer (see [Games](games.md) for yours). The healthcheck allows five minutes before it starts judging.
 
 ## 4. Check it worked
 
@@ -100,7 +100,7 @@ Plutainer symlinks that file to wherever the engine expects it, so you never go 
 ```
 t6zm-1/
   configs/          ← edit your *.cfg here
-  logs/             ← stable symlinks to the live logs
+  logs/             ← a stable link to each live log
   runtime/          ← game files, binaries, engine state (leave alone)
 ```
 

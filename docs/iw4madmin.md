@@ -7,7 +7,7 @@ Verified against eleven servers at once — every supported game, MP and ZM — 
 ## What IW4MAdmin needs from each server
 
 1. **An RCON password.** Set `PLUTAINER_RCON_PASSWORD` ([RCON](rcon.md)).
-2. **The game log**, so it can read events — and it must be mounted as a **file**, not reached through a symlink. See [the symlink trap](#the-symlink-trap-no-events-at-all) below; getting this wrong costs you every in-game event with no error message.
+2. **The game log**, so it can read events: mount the server's `logs/` directory (or the one log file). It must never be reached through a symlink; see [the symlink trap](#the-symlink-trap-no-events-at-all).
 3. **Network reach** to the server's port.
 
 ## Compose
@@ -44,9 +44,9 @@ services:
       - ./IW4MAdmin/Localization:/app/Localization
       - ./IW4MAdmin/Database:/app/Database
       - ./IW4MAdmin/Log:/app/Log
-      # Mount the LOG FILE itself, not the directory. Docker resolves the
-      # symlink on the host at mount time, so the container sees a real file.
-      - ./t6zm-1/logs/games_zm.log:/gamelogs/t6zm-1/logs/games_zm.log:ro
+      # logs/ holds hardlinks to the live logs, so IW4MAdmin reads real files
+      # and follows a mod switch. (Mounting just games_zm.log also works.)
+      - ./t6zm-1/logs:/gamelogs/t6zm-1/logs:ro
     depends_on:
       t6zm-1:
         condition: service_healthy      # wait for the server, not just the container
@@ -82,7 +82,7 @@ In `IW4MAdmin/Configuration/IW4MAdminSettings.json`. Address the servers by your
 }
 ```
 
-`ManualLogPath` matches the mount path above. Because the mount was taken through `logs/`, Docker resolved Plutainer's stable symlink at mount time and IW4MAdmin sees a plain file — which is what it needs.
+`ManualLogPath` is the log inside the mount above. Plutainer keeps that name pointing at the live log, as a hardlink, which IW4MAdmin reads like any file.
 
 ### 7 Days to Die Telnet endpoint
 
@@ -124,16 +124,16 @@ var fileDiff = fileSize - _previousFileSize;
 if (fileDiff < 1 ...) return;               // nothing new, don't read
 ```
 
-On Linux, .NET's `FileInfo.Length` for a **symlink** returns the length of the link text, not of the target. Plutainer's `app/logs/games_mp.log` is a symlink, so its "size" is a constant 38 bytes no matter how much the real log grows. The difference is never positive, so **IW4MAdmin never reads a single line** — and logs no error, because nothing failed.
+On Linux, .NET's `FileInfo.Length` for a **symlink** returns the length of the link text, not of the target. Before v3, Plutainer's `app/logs/games_mp.log` was a symlink, so its "size" was a constant 38 bytes no matter how much the real log grew. The difference is never positive, so **IW4MAdmin never reads a single line** — and logs no error, because nothing failed.
 
 Measured directly: with `ManualLogPath` pointing at the symlink, a real map change grew the log from 191 to 861 bytes and IW4MAdmin logged nothing. Repointing it at the real file and repeating the map change produced `New map loaded` within two seconds.
 
-Two ways to get it right:
+Since v3, `logs/` holds hardlinks, so this only happens if:
 
-- **Mount the log file** (what the examples do). Docker resolves the host-side symlink when it creates the mount, so the container sees a regular file and you still get to name it via the stable `logs/` path.
-- **Point at the real path** under `runtime/`, e.g. `/gamelogs/t6zm-1/runtime/plutonium/storage/t6/main/logs/games_zm.log`. Works, but the path differs per game and moves when you change mods.
+- you run v2 (`:v2-final`) with the `logs/` directory mounted: mount the log file instead, which makes Docker resolve the symlink at mount time;
+- `docker logs` on the server says the watcher fell back to a symlink, because the log is on a different mount from `app/logs/` (a bind mount inside `runtime/`). Mount the file, or remove that bind mount.
 
-One caveat with the file mount: the target must exist when the container starts, or Docker creates a **directory** in its place. Start the game server first — `depends_on: condition: service_healthy` handles both this and the startup race.
+With a file mount, the target must exist when the container starts, or Docker creates a **directory** in its place. Start the game server first — `depends_on: condition: service_healthy` handles both this and the startup race.
 
 ## The whitelist rule that catches everyone
 

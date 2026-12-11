@@ -13,9 +13,8 @@ source "$SCRIPT_DIR/lib/core.sh"
 rm -f "$PLUTAINER_HOLD_FILE" "$PLUTAINER_HEALTHY_ONCE_FILE"
 
 # --- Branding ---
-# The major version is drawn to the right of the logo. Major versions and
-# volume layouts have always moved together (v1, v2, v3), so it is read from
-# PLUTAINER_VOLUME_VERSION and changes when that does. Glyphs are figlet's
+# The major version is drawn to the right of the logo. It is the volume layout
+# version (PLUTAINER_VOLUME_VERSION in lib/core.sh); the two move together. Glyphs are figlet's
 # "standard" font, the same as the logo; add a digit here before it is needed.
 plutainer_banner() {
   local -a logo=(
@@ -47,14 +46,6 @@ echo
 echo "Brought to you by Ayymoss"
 plutainer_version_line
 echo
-
-# arm64 images end with v3. Said on every start, because it is the only
-# channel to the people it affects: the registry cannot say who pulls arm64.
-if [[ "$(uname -m)" == aarch64 ]]; then
-  echo "[WARN] arm64 images end with Plutainer v3. To stay on this release after that, pin" >&2
-  echo "[WARN]   image: ghcr.io/ayymoss/plutainer:v2-final" >&2
-  echo "[WARN] If you rely on arm64, say so at https://github.com/Ayymoss/Plutainer/issues" >&2
-fi
 
 plutainer_warn_settings
 
