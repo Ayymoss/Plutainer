@@ -31,13 +31,23 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/core.sh"
 
+# --- Step 0: A held container says why ---
+# hold_indefinitely leaves its reason here, so `docker inspect` shows the real
+# problem instead of "did not report a loaded map". entrypoint.sh clears it on
+# every start.
+if [[ -s "$PLUTAINER_HOLD_FILE" ]]; then
+  echo "[ERROR] Plutainer is holding instead of starting the server:"
+  cat "$PLUTAINER_HOLD_FILE"
+  exit 1
+fi
+
 # --- Step 1: Detect Game Type ---
 echo "[INFO] Detecting server type..."
 detect_game_type || exit 1
 echo "       - ${GAME_TYPE} server detected (${GAME_NAME})."
 
 # --- Step 2: Check if health checks are explicitly disabled ---
-if [[ "${HEALTHCHECK_FLAG}" == "false" ]]; then
+if ! plutainer_flag PLUTAINER_HEALTHCHECK; then
   echo "[INFO] Health check is disabled by environment variable."
   exit 0
 fi
@@ -184,6 +194,24 @@ else
   exit 1
 fi
 
-# --- Step 5: Report ---
+# --- Step 5: Let log-watcher catch up, once ---
+# A sidecar started with `depends_on: condition: service_healthy` bind-mounts
+# app/logs/<name>.log the moment this check first passes. log-watcher creates
+# that symlink on its next poll, up to PLUTAINER_LOG_POLL_INTERVAL later, and a
+# bind mount of a path that does not exist yet makes Docker create a directory
+# there instead. Measured on BOIII: games_mp.log written at :40.9, healthy at
+# :41.7, IW4MAdmin started at :42.2, symlink placed at :42.8, so IW4MAdmin got a
+# directory. Holding the first pass for one poll closes that window. Later
+# passes skip it; entrypoint.sh clears the marker on every start.
+if [[ "${GAME_TYPE}" == "cod" && ! -e "$PLUTAINER_HEALTHY_ONCE_FILE" ]] \
+   && plutainer_flag PLUTAINER_LOG_SYMLINKS; then
+  _poll="${PLUTAINER_LOG_POLL_INTERVAL:-2}"
+  [[ "$_poll" =~ ^[0-9]+$ ]] || _poll=2
+  (( _poll > 6 )) && _poll=6   # stay well inside the 10s HEALTHCHECK timeout
+  sleep $(( _poll + 1 ))
+  : > "$PLUTAINER_HEALTHY_ONCE_FILE" 2>/dev/null || true
+fi
+
+# --- Step 6: Report ---
 echo "[OK] Health check passed: ${GAME_NAME} is responsive on port ${HEALTHCHECK_PORT} (${RESPONSE})."
 exit 0

@@ -37,7 +37,9 @@ Plutainer separates *your* mistakes from the game's:
 
 **Configuration errors** — missing `PLUTAINER_CONFIG_FILE`, an unknown `PLUTAINER_GAME`, a v1 volume, a missing Plutonium key. The container prints the reason and then holds in `Up` with `sleep infinity`.
 
-No restart loop, no log spam burying the error. Fix it and `docker restart <container>`. The healthcheck keeps running and eventually marks the container unhealthy, so orchestration still sees something is wrong.
+No restart loop, no log spam burying the error. The healthcheck reports the hold's own message, so `docker inspect --format '{{json .State.Health}}' <container>` says what is wrong rather than "no map", and the container turns unhealthy once the start period is over.
+
+After fixing it: `docker compose up -d` if you changed the compose file or `.env` (`docker restart` does not re-read them), `docker restart <container>` if you changed files in the volume.
 
 **Runtime crashes** — the game exits on its own. Plutainer waits **30 seconds**, then exits with the game's code, letting your `restart:` policy take over. That throttles a crash loop to roughly one restart per 30s instead of hammering.
 

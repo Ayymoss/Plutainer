@@ -77,16 +77,18 @@ Use it when host-side tooling expects the real file at the engine path. You can 
 app/logs/games_mp.log -> ../runtime/gamefiles/main/games_mp.log
 ```
 
-Point log readers at that directory:
+The symlinks are **relative**, so they resolve identically from the host, from inside the container, or from a sidecar mounting the same `app/` volume.
+
+**Mounting one into a sidecar: mount the file, not the directory.**
 
 ```yaml
 volumes:
-  - ./t6zm-1/logs:/app/gamelogs/t6zm-1:ro
+  - ./t6zm-1/logs/games_zm.log:/gamelogs/t6zm-1/logs/games_zm.log:ro
 ```
 
-The symlinks are **relative**, so they resolve identically from the host, from inside the container, or from a sidecar mounting the same `app/` volume.
+Docker resolves the symlink at mount time, so the sidecar sees a real file. Mount the `logs/` directory instead and the sidecar sees a symlink, which breaks any reader that judges "has this file grown?" by the file's size, IW4MAdmin included. Details in [IW4MAdmin](iw4madmin.md#the-symlink-trap-no-events-at-all).
 
-> **Mounting one of these into a sidecar: mount the file, not the directory.** `- ./t6zm-1/logs/games_zm.log:/gamelogs/t6zm-1/logs/games_zm.log:ro` makes Docker resolve the symlink at mount time, so the sidecar sees a real file. Mount the directory instead and the sidecar sees a symlink — which breaks any reader that judges "has this file grown?" by the file's size, IW4MAdmin included. Details in [IW4MAdmin](iw4madmin.md#the-symlink-trap-no-events-at-all).
+Start the sidecar after the server (`depends_on: condition: service_healthy`). If it starts before the log exists, Docker creates a directory at that path instead of a file.
 
 Disable with `PLUTAINER_LOG_SYMLINKS=false`; tune with `PLUTAINER_LOG_POLL_INTERVAL`.
 

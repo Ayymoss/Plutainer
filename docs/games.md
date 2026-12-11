@@ -38,7 +38,7 @@ That game's base install. Plutonium's updater fetches its own binaries into `app
 
 ### IW4x
 
-A stock MW2 install: `main/`, `zone/english/`, `zone/dlc/`, `binkw32.dll`, `localization.txt`, `mss32.dll`.
+A stock MW2 install: `main/`, `zone/english/`, `zone/dlc/`, `binkw32.dll`, `localization.txt`, `mss32.dll`. `iw4mp.exe` is used if present but not needed: the launcher only checks that it exists, so Plutainer places an empty one when your mount has none.
 
 On first start `iw4x-launcher` fetches another 1–2 GB into `app/runtime/gamefiles/` — `iw4x.exe`, `iw4x.dll`, `zonebuilder.exe`, the `iw4x/` asset directory, all of `zone/patch/` and `zone/zonebuilder/`, and the DLC fastfiles. That download persists across container recreation.
 
@@ -182,7 +182,7 @@ Give each server its own `ListenPort` when several share the host network. `rcon
 
 **The boot map is a travel URL.** `PLUTAINER_START_MAP` defaults to `Oilfield?Scenario=Scenario_Refinery_Checkpoint_Security` (the map name comes first, then the scenario). `PLUTAINER_SANDSTORM_MODE` appends `?Game=<mode>`, e.g. `CheckpointHardcore`, and `PLUTAINER_MAX_CLIENTS` appends `?MaxPlayers=`. The seeded `MapCycle.txt` names its mode on every line, so change `Mode="Checkpoint"` there too if you run another mode, or map votes will switch back. `PLUTAINER_SERVER_NAME` becomes `-hostname`.
 
-**Set `PLUTAINER_STEAM_GSLT`** to a Game Server Login Token for app `581320` (the game, not the server's `581330`) from <https://steamcommunity.com/dev/managegameservers>. Without one the server runs and accepts direct connections but is not listed.
+**Set `PLUTAINER_STEAM_GSLT`** to a Game Server Login Token for app `581320` (the game, not the server's `581330`) from <https://steamcommunity.com/dev/managegameservers>. Without one the server runs and accepts direct connections but is not listed. A token that Steam rejects is worse than none: the server starts and logs nothing unusual, but never answers queries, so it stays `unhealthy` and is not listed either (measured with a made-up token; removing it fixed both). Sandstorm also writes its full command line, token included, to its log and to `docker logs`; Plutainer masks its own copy of the command but cannot change the game's.
 
 **The server rewrites `Game.ini` when it shuts down cleanly.** Unreal writes its settings back from memory on exit. It writes through Plutainer's symlink, so `app/configs/Game.ini` keeps every value — but **ini comments do not survive**. This only happens on a graceful stop, i.e. with `stop_signal: SIGTERM` in your compose file (measured: exit 0, link intact, values and RCON password kept, comments gone). Bot counts are the usual edit:
 
@@ -290,6 +290,8 @@ It does nothing with `PLUTAINER_AUTO_UPDATE=false`, which keeps whatever build i
 Don't pass BOIII's own `-beta` flag through `PLUTAINER_EXTRA_ARGS`. It downloads a second exe, starts it in a new window and exits, so the container sees the server stop while the real one keeps running out of its reach.
 
 ## Architecture support
+
+> **arm64 ends with v3.** v3 will publish `linux/amd64` only. The last v2 build stays available for arm64 as `ghcr.io/ayymoss/plutainer:v2-final`; pin it if you run arm64. If you rely on arm64, say so in an [issue](https://github.com/Ayymoss/Plutainer/issues).
 
 `linux/amd64` and `linux/arm64` are both published, with these qualifications:
 

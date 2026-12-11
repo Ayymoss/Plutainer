@@ -10,7 +10,10 @@ Find your symptom. Every entry is something that has actually happened.
 
 ### The container is `Up` but nothing works, and the log ends with an error
 
-That's deliberate. A configuration mistake **holds** the container instead of restart-looping, so the error stays readable at the end of the log. Fix it, then `docker restart <container>`. See [Restart behaviour](healthcheck.md#restart-behaviour).
+That's deliberate. A configuration mistake **holds** the container instead of restart-looping, so the error stays readable at the end of the log, and `docker inspect --format '{{json .State.Health}}' <container>` shows the same reason. Fix it, then:
+
+- changed the compose file or `.env`: `docker compose up -d` (`docker restart` does not re-read them);
+- changed files in the volume: `docker restart <container>`. See [Restart behaviour](healthcheck.md#restart-behaviour).
 
 ### `Config file not found`
 
@@ -76,7 +79,7 @@ Check `g_password` in `app/configs/<your>.cfg` — it should be empty:
 set g_password ""
 ```
 
-Older CoD4x volumes shipped `my_connect_password` from upstream. Seeds never overwrite an existing file, so a volume created before that was fixed still has it. Blank it and restart.
+Older CoD4x volumes shipped `my_connect_password` from upstream. Seeds never overwrite an existing file, so a volume created before that was fixed still has it. Blank it and restart. The current default is in `app/configs/.defaults/server.cfg` to compare against.
 
 ### The server doesn't appear in the server list
 
@@ -172,7 +175,7 @@ Restart the container — the game reads its config at startup. Confirm you edit
 
 ### An image update overwrote my config
 
-It doesn't. Seeding uses "copy only if absent", so an existing file is never touched. The flip side: **fixes to the bundled configs only reach new volumes.** If a seed default changed and you want it, edit your file or delete it and restart to be re-seeded.
+It doesn't. Seeding uses "copy only if absent", so an existing file is never touched. The flip side: **fixes to the bundled configs only reach new volumes.** To see what changed, compare your file with the same name in `app/configs/.defaults/`, which Plutainer refreshes from the image on every start. Take what you want into your file, or delete yours and restart to be re-seeded.
 
 ### I want my configs at the engine path instead
 
@@ -196,7 +199,7 @@ Permanent, not a bug: its server is a 32-bit x86 Linux binary and cannot execute
 
 ### A SteamCMD game refuses to start on arm64
 
-Expected: `SteamCMD is not present in this image`. Valve ships SteamCMD as x86_64 only, so `7dtd` and `hl2dm` need the amd64 image.
+Expected: `SteamCMD is not present in this image`. Valve ships SteamCMD as x86_64 only, so every SteamCMD game (`7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`) needs the amd64 image.
 
 ---
 
@@ -212,7 +215,11 @@ SteamCMD's first contact in a fresh container is unreliable — it downloads its
 
 ### `Failed to install app '<id>' (Invalid platform)`
 
-That app has no Linux depot available to anonymous SteamCMD. Nothing Plutainer can do. Left 4 Dead 2 is the notable case — see [Games](games.md#half-life-2-deathmatch-hl2dm).
+That app has no Linux depot available to anonymous SteamCMD. Left 4 Dead 2 is the known case, and Plutainer installs it in two phases to work around exactly this — see [Games](games.md#the-source-games-cs2-l4d2-hl2dm). If you see it for `l4d2`, the workaround has stopped working upstream; for an app ID you set yourself with `PLUTAINER_STEAM_APP_ID`, nothing can be done.
+
+### Sandstorm runs but stays `unhealthy`
+
+Check `PLUTAINER_STEAM_GSLT`. A token Steam rejects (a typo, revoked, or issued for app `581330` instead of `581320`) leaves the server running but answering no queries, so neither the health check nor the server browser sees it. Remove the variable: if the server turns healthy, the token is the problem. See [Games](games.md#insurgency-sandstorm-sandstorm).
 
 ### My world wasn't saved when I stopped the container
 

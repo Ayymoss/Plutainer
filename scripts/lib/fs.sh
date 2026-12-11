@@ -105,7 +105,7 @@ link_dir_contents() {
 # No-op when PLUTAINER_USE_RAW_CONFIGS is true (engine path IS the SOT).
 # Args: <engine_dir1> [engine_dir2 ...]
 link_configs() {
-  [[ "${PLUTAINER_USE_RAW_CONFIGS:-}" == "true" ]] && return 0
+  plutainer_flag PLUTAINER_USE_RAW_CONFIGS && return 0
   [[ -d "$PLUTAINER_CONFIGS_DIR" ]] || return 0
 
   local engine_dir f link
@@ -149,7 +149,7 @@ link_config_file() {
 # a link to one that has since been deleted is reaped. Same raw-mode opt-out.
 # Args: <engine_dir> <name1> [name2 ...]
 link_named_configs() {
-  [[ "${PLUTAINER_USE_RAW_CONFIGS:-}" == "true" ]] && return 0
+  plutainer_flag PLUTAINER_USE_RAW_CONFIGS && return 0
   [[ -d "$PLUTAINER_CONFIGS_DIR" ]] || return 0
 
   local engine_dir="$1" name link
@@ -164,4 +164,30 @@ link_named_configs() {
       rm -f "$link"
     fi
   done
+}
+
+# Keep a pristine copy of a seeded config in configs/.defaults/, refreshed from
+# the image on every start, so a user can diff their file against today's
+# default. Their own file is never touched: seeding only ever fills a gap. A
+# seed fix therefore reaches an existing volume as something to compare
+# against, not as a change made behind their back. Nothing fans out from here:
+# link_configs only globs configs/ itself.
+# Args: <source file> [name in .defaults/, default: its basename]
+refresh_seed_default() {
+  local src="$1" name="${2:-$(basename "$1")}"
+  local dir="$PLUTAINER_CONFIGS_DIR/.defaults"
+  local dest="$dir/$name"
+  [[ -f "$src" ]] || return 0
+  if [[ -f "$dest" && "$(sha1sum < "$src")" == "$(sha1sum < "$dest")" ]]; then
+    return 0
+  fi
+  if [[ ! -f "$dir/README.txt" ]]; then
+    mkdir -p "$dir" || return 0
+    printf '%s\n' \
+      "Plutainer's bundled default for each config it seeded, refreshed from the" \
+      "image on every start. Edit the files in configs/, not these: this folder" \
+      "is overwritten. Compare yours against a default to see what changed." \
+      > "$dir/README.txt" 2>/dev/null || true
+  fi
+  cp -f "$src" "$dest" 2>/dev/null || true
 }

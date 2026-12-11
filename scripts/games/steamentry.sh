@@ -65,8 +65,8 @@ steam_install_or_update
 # --- Config -----------------------------------------------------------------
 plutainer_hook steam seed "${STEAM_HOOKS[@]}"
 steam_ensure_config_present || hold_indefinitely "${GAME_NAME} configuration is missing."
-plutainer_hook steam configure "${STEAM_HOOKS[@]}" || true
-plutainer_hook steam stage     "${STEAM_HOOKS[@]}" || true
+plutainer_hook_optional steam configure "${STEAM_HOOKS[@]}"
+plutainer_hook_optional steam stage     "${STEAM_HOOKS[@]}"
 
 # --- Logs -------------------------------------------------------------------
 #
@@ -88,7 +88,7 @@ export PLUTAINER_LOG_ROTATE="${PLUTAINER_LOG_ROTATE:-false}"
 # SteamCMD installs tens of thousands of files; keep the log poller out of them.
 export PLUTAINER_LOG_PRUNE_DIRS="${PLUTAINER_LOG_PRUNE_DIRS:-$PLUTAINER_STEAM_DIR}"
 
-if [[ "${PLUTAINER_LOG_SYMLINKS:-true}" != "false" ]]; then
+if plutainer_flag PLUTAINER_LOG_SYMLINKS; then
   "$PLUTAINER_ROOT/log-watcher.sh" &
 fi
 
@@ -108,20 +108,7 @@ fi
 
 echo "[INFO] Starting ${PLUTAINER_SERVER_NAME:-$GAME_NAME}..."
 # Tokens and passwords do not belong in `docker logs`.
-declare -a STEAM_SHOWN_ARGS=()
-_redact_next=false
-for _arg in "${STEAM_LAUNCH_ARGS[@]}"; do
-  if [[ "$_redact_next" == true ]]; then
-    STEAM_SHOWN_ARGS+=( "<redacted>" ); _redact_next=false
-  elif [[ "$_arg" == -GSLTToken=* ]]; then
-    STEAM_SHOWN_ARGS+=( "-GSLTToken=<redacted>" )
-  elif [[ "$_arg" == +sv_setsteamaccount || "$_arg" == +rcon_password ]]; then
-    STEAM_SHOWN_ARGS+=( "$_arg" ); _redact_next=true
-  else
-    STEAM_SHOWN_ARGS+=( "$_arg" )
-  fi
-done
-echo "[INFO] Command: $STEAM_SERVER_PATH ${STEAM_SHOWN_ARGS[*]}"
+plutainer_print_command "$STEAM_SERVER_PATH" "${STEAM_LAUNCH_ARGS[@]}"
 
 # Some servers must be started from a particular directory (CS2's cs2.sh
 # resolves the Steam Runtime relative to cwd). Defaults to the install root.
