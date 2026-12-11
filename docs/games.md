@@ -38,11 +38,20 @@ That game's base install: `zone/` and `main/` (T6: `zone/`). Plutainer checks fo
 
 ### IW4x
 
-A stock MW2 install: `main/`, `zone/english/`, `zone/dlc/`, `binkw32.dll`, `localization.txt`, `mss32.dll`. `iw4mp.exe` is used if present but not needed: the launcher only checks that it exists, so Plutainer places an empty one when your mount has none.
+**The current Steam release of MW2**: `main/`, `zone/english/` and `localization.txt` from the install folder. IW4x supports only this release. `iw4mp.exe` is used if present but not needed: the launcher only checks that it exists, so Plutainer places an empty one when your mount has none.
 
-On first start `iw4x-launcher` fetches another 1–2 GB into `app/runtime/gamefiles/` — `iw4x.exe`, `iw4x.dll`, `zonebuilder.exe`, the `iw4x/` asset directory, and the patch, zonebuilder and DLC fastfiles (current launchers put these under `zone/iw4x/x86/` and `main/iw4x/x86/`). That download persists across container recreation.
+> **Older installs are unsupported upstream, and their first start can take a host down.** IW4x is now 64-bit and converts 32-bit fastfiles to its own layout on first start. The Steam release already ships 64-bit fastfiles, so only IW4x's own get converted: about 130 files, roughly 25 seconds, 3 GB peak memory on a 12-core host. An older install (one with `binkw32.dll`, `mss32.dll` and a `zone/dlc/` folder) also has its campaign fastfiles converted, 246 in all, one per CPU core at once. One such start used 6 GB within a minute on an 8 GB host and was still climbing when it was killed. The conversion starts over if interrupted, so it never finishes there. Replace those files with the Steam release.
 
-`zone/patch/` and `zone/zonebuilder/` belong entirely to the launcher — copies in your mount are ignored, so a slimmed install is fine. Client-only assets (`main/video/`, `logo.bmp`, `splash.bmp`) are unused; [`mxve/shrink-iw4x`](https://github.com/mxve/shrink-iw4x) strips those and the media inside `main/*.iwd`, taking a full install from ~15 GB to ~6 GB.
+**The official MW2 DLC maps are not in the Steam release**, and the launcher does not supply them: `mp_abandon`, `mp_compact`, `mp_complex`, `mp_crash`, `mp_fuel2`, `mp_overgrown`, `mp_storm`, `mp_strike`, `mp_trailerpark` and `mp_vacant`. If your rotation uses them, copy each map's `.ff` and `_load.ff` (20 files, ~700 MB) from an older install's `zone/dlc/` into a `zone/dlc/` folder in your mount. They are converted along with the rest on first start.
+
+On first start `iw4x-launcher` fetches another 1–2 GB into `app/runtime/gamefiles/` — `iw4x.exe`, `iw4x.dll`, `zonebuilder.exe`, the `iw4x/` asset directory, and the patch, zonebuilder and DLC fastfiles (current launchers put these under `zone/iw4x/x86/` and `main/iw4x/x86/`). Then the game converts fastfiles as above, keeping the results in `zone/iw4x/stage/` and `main/iw4x/stage/` (about 4 GB per server, since each container has its own). All of it persists across container recreation, so later starts skip both.
+
+`zone/patch/` and `zone/zonebuilder/` belong entirely to the launcher — copies in your mount are ignored, so a slimmed install is fine. IW4x's own [`iw4x/shrink`](https://github.com/iw4x/shrink) strips what a server never uses (`video/` folders, and the images and sounds inside `main/*.iwd`). It took a Steam install from 12 GB to 6.4 GB, and the server ran normally on the result. It edits the folder in place, so run it on a copy. It also refuses to start unless an `iw4x/` folder exists, which a Steam install does not have, so create an empty one first:
+
+```bash
+cp -a "Call of Duty Modern Warfare 2" mw2-server && mkdir -p mw2-server/iw4x
+python3 shrink.py mw2-server && rmdir mw2-server/iw4x
+```
 
 > **Never put your own files in `zone/patch/` or `zone/zonebuilder/`.** A *symlink* there stops the launcher extracting at all, which silently disables updates. Custom scripts go in `app/scripts/` (linked as `userraw/scripts`) and mods in `app/mods/`; the updater never touches either.
 

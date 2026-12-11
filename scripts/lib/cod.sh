@@ -678,8 +678,17 @@ cod_launch_plutonium() {
 # --- IW4x ------------------------------------------------------------------
 
 cod_stage_iw4x() {
-  link_files "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" \
-    usermaps binkw32.dll localization.txt mss32.dll
+  link_files "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" localization.txt
+
+  # The current Steam release ships none of these: it is 64-bit (bink2w64.dll,
+  # which the launcher supplies too) and has no usermaps/. Older installs do,
+  # and they are still linked when present, but their absence is normal and not
+  # worth a warning on every start.
+  local f
+  for f in usermaps binkw32.dll mss32.dll; do
+    [[ -e "$PLUTAINER_SOURCE_DIR/$f" ]] &&
+      link_files "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" "$f"
+  done
 
   # Since 1.1.9 (upstream fca48b1e) the launcher refuses to run unless
   # iw4mp.exe is next to it: "no iw4mp.exe in '...'". It is only a marker that
@@ -687,10 +696,16 @@ cod_stage_iw4x() {
   # tests use an empty file), and the server runs iw4x.exe, not iw4mp.exe. The
   # documented mount never listed iw4mp.exe, so a mount without one gets an
   # empty marker rather than every such server breaking on an image update.
+  #
+  # A link left from a mount that had one dangles once the mount stops having
+  # it, and writing the marker through it lands in the read-only mount and kills
+  # the start ("iw4mp.exe: Read-only file system"). So drop that link first.
+  local marker="$PLUTAINER_GAMEFILES_DIR/iw4mp.exe"
   if [[ -f "$PLUTAINER_SOURCE_DIR/iw4mp.exe" ]]; then
     link_files "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" iw4mp.exe
-  elif [[ ! -e "$PLUTAINER_GAMEFILES_DIR/iw4mp.exe" ]]; then
-    : > "$PLUTAINER_GAMEFILES_DIR/iw4mp.exe"
+  else
+    [[ -L "$marker" ]] && rm -f "$marker"
+    [[ -e "$marker" ]] || : > "$marker"
   fi
 
   # main/ is mirrored, not linked: IW4x now moves its own files into
@@ -702,8 +717,8 @@ cod_stage_iw4x() {
   link_dir_contents "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" main
 
   # userraw/ is the engine config dir, so it must be a real writable directory
-  # for the cfg fan-out to land in.
-  link_dir_contents "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" userraw
+  # for the cfg fan-out to land in. A Steam install has none of its own.
+  link_dir_contents "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" userraw optional
 
   # zone/ is split by how the launcher writes, not by who owns the content.
   #
@@ -731,7 +746,12 @@ cod_stage_iw4x() {
   # per restart. Maps the launcher does not ship (the official MW2 DLC) still
   # arrive through this mirror. Must follow zone/english, which is what turns an
   # older image's zone symlink into a real directory.
-  link_dir_contents "$PLUTAINER_SOURCE_DIR/zone" "$PLUTAINER_GAMEFILES_DIR/zone/iw4x/x86" dlc
+  #
+  # The current Steam release has no zone/dlc/ and lacks the ten official DLC
+  # maps, so it is optional. Measured on a Steam install with the old install's
+  # zone/dlc/ added: those 20 fastfiles join the game's 64-bit conversion (147
+  # in all, 3.1 GB peak, once) and mp_abandon, mp_trailerpark and mp_storm load.
+  link_dir_contents "$PLUTAINER_SOURCE_DIR/zone" "$PLUTAINER_GAMEFILES_DIR/zone/iw4x/x86" dlc optional
 
   # Volumes from before this carry the old zone/dlc links (per file, or the
   # whole directory from older images still), which the conversion would keep

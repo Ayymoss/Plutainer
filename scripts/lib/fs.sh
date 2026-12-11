@@ -178,9 +178,11 @@ link_files() {
 # `ln -sf src/name dest/` would nest the link *inside* an existing dir as
 # dest/name/name. Idempotent, and replaces a directory symlink left behind by
 # an older image version.
-# Usage: link_dir_contents <source_root> <dest_root> <name>
+# Pass `optional` as a fourth argument when the source may legitimately be
+# absent: the destination is still created, but no warning is printed.
+# Usage: link_dir_contents <source_root> <dest_root> <name> [optional]
 link_dir_contents() {
-  local src_root="$1" dest_root="$2" name="$3"
+  local src_root="$1" dest_root="$2" name="$3" optional="${4:-}"
   local dest="$dest_root/$name"
 
   # Build the destination path one component at a time, replacing a symlink at
@@ -202,7 +204,7 @@ link_dir_contents() {
 
   local src="$src_root/$name"
   if [[ ! -d "$src" ]]; then
-    echo "[WARN] missing $src — nothing to link into $dest" >&2
+    [[ "$optional" == optional ]] || echo "[WARN] missing $src — nothing to link into $dest" >&2
     return 0
   fi
 

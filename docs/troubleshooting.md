@@ -47,6 +47,10 @@ v3 upgraded the volume, and you then started a v2 build older than `:v2-final`. 
 
 Expected. IW4x downloads 1–2 GB, Plutonium ~500 MB, BOIII a few MB, CoD4x nothing. `docker logs -f` shows progress. The healthcheck won't judge for five minutes.
 
+### IW4x's first start uses every core and all the memory, with many `Unlinker.exe` processes
+
+That's IW4x converting fastfiles to its 64-bit layout, one converter per CPU core at once. On the current Steam release it takes about 25 seconds and 3 GB, once. If it keeps climbing past that, your game files are an older MW2 install, which IW4x no longer supports. Its campaign fastfiles get converted as well, and the run can exhaust the host's memory and never finish. Stop the container, replace the files with the Steam release, then start it again. See [IW4x](games.md#iw4x).
+
 ### Nebula says `No DSPGAME.exe was found`
 
 Mount the root of your Dyson Sphere Program installation, not its parent directory. `/home/plutainer/gamefiles/DSPGAME.exe` must exist inside the container. The mount may and should be read-only.
