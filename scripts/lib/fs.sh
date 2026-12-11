@@ -9,6 +9,85 @@
 # which keep their cfg inside the SteamCMD-owned install directory.
 #
 
+# Give a user-owned directory a home under app/ and link the engine to it.
+#
+# v3 keeps what users write themselves (scripts, mods, Workshop maps) outside
+# runtime/, so runtime/ can be deleted and re-downloaded. The engine still
+# reads its own path, which becomes a relative symlink to app/<name>. Called on
+# every start, so it is also the v2 -> v3 migration: a real directory left at
+# the engine path by v2 is moved into app/ once, by rename, and logged to
+# app/.plutainer-moves.log. A v2 image still runs the result (it follows the
+# links), so nothing here is one-way.
+#
+# Anything it cannot do safely it leaves alone and says why: a bind mount at the
+# engine path, a different filesystem, an entry that exists on both sides, or a
+# link the user pointed somewhere else. The server then runs from the old path,
+# as it did under v2.
+# Args: <engine_path> <name under app/>
+adopt_user_dir() {
+  local engine="$1" name="$2"
+  local app="$PLUTAINER_APP_DIR/$name" parent rel entry base clash=""
+  parent=$(dirname "$engine")
+
+  if [[ -L "$engine" ]]; then
+    if [[ "$(realpath -m "$engine")" == "$(realpath -m "$app")" ]]; then
+      mkdir -p "$app"
+      return 0
+    fi
+    echo "[INFO] $engine is a link to $(readlink "$engine"); leaving it, so app/$name is not used." >&2
+    return 0
+  fi
+  if [[ -d "$engine" ]] && mountpoint -q "$engine" 2>/dev/null; then
+    echo "[INFO] $engine is a bind mount; leaving it there instead of using app/$name." >&2
+    return 0
+  fi
+  if [[ -e "$engine" && ! -d "$engine" ]]; then
+    echo "[WARN] $engine is a file, not a directory; leaving it, so app/$name is not used." >&2
+    return 0
+  fi
+
+  mkdir -p "$parent" "$app" || return 0
+
+  if [[ -d "$engine" ]]; then
+    if [[ "$(stat -c %d "$engine")" != "$(stat -c %d "$app")" ]]; then
+      echo "[WARN] $engine and app/$name are on different filesystems; leaving $name where it is." >&2
+      return 0
+    fi
+    # Links into the read-only mount are a mirror, rebuilt on every start, not
+    # user files: drop them, and any directory left empty, before comparing.
+    # Otherwise a BOIII volume that went back to v2 (which re-mirrors usermaps
+    # into a real directory) would clash on every host map and never adopt.
+    find "$engine" -type l -lname "$PLUTAINER_SOURCE_DIR/*" -delete 2>/dev/null || true
+    find "$engine" -mindepth 1 -depth -type d -empty -delete 2>/dev/null || true
+    shopt -s nullglob dotglob
+    for entry in "$engine"/*; do
+      [[ -e "$app/$(basename "$entry")" || -L "$app/$(basename "$entry")" ]] && clash+=" $(basename "$entry")"
+    done
+    if [[ -n "$clash" ]]; then
+      shopt -u nullglob dotglob
+      echo "[WARN] Both $engine and app/$name contain:$clash" >&2
+      echo "[WARN] Leaving $engine in use. Merge the two by hand, then empty or remove $engine." >&2
+      return 0
+    fi
+    for entry in "$engine"/*; do
+      base=$(basename "$entry")
+      if mv -T "$entry" "$app/$base"; then
+        printf '%s moved %s -> %s\n' "$(date -u +%FT%TZ)" "$entry" "$app/$base" >> "$PLUTAINER_APP_DIR/.plutainer-moves.log"
+      else
+        shopt -u nullglob dotglob
+        echo "[WARN] Could not move $entry into app/$name; leaving $engine in use." >&2
+        return 0
+      fi
+    done
+    shopt -u nullglob dotglob
+    rmdir "$engine" || { echo "[WARN] Could not remove the emptied $engine; leaving it in use." >&2; return 0; }
+    echo "[INFO] Moved $name from $engine to app/$name (see app/.plutainer-moves.log)." >&2
+  fi
+
+  rel=$(realpath -m --relative-to="$(realpath -m "$parent")" "$app")
+  ln -sn "$rel" "$engine" || echo "[WARN] Could not link $engine to app/$name." >&2
+}
+
 # Symlink specific named entries from a source dir into a destination dir.
 # Skips (with a warning) any names that don't exist — avoids the dangling
 # symlink trap that bash brace expansion `{a,b,c}` creates when files are

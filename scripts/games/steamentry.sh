@@ -59,6 +59,12 @@ fi
 
 mkdir -p "$PLUTAINER_CONFIGS_DIR" "$PLUTAINER_APP_DIR/logs" "$STEAM_DATA_DIR"
 
+# User directories (mods) live in app/ and link back; see adopt_user_dir. From
+# an || list so a failure leaves the server running as before.
+for _entry in $STEAM_USER_DIRS; do
+  adopt_user_dir "$STEAM_DATA_DIR/${_entry%%=*}" "${_entry#*=}" || true
+done
+
 # --- Install / update -------------------------------------------------------
 steam_install_or_update
 

@@ -13,9 +13,8 @@ source "$SCRIPT_DIR/lib/core.sh"
 rm -f "$PLUTAINER_HOLD_FILE" "$PLUTAINER_HEALTHY_ONCE_FILE"
 
 # --- Branding ---
-# The major version is drawn to the right of the logo. Major versions and
-# volume layouts have always moved together (v1, v2, v3), so it is read from
-# PLUTAINER_VOLUME_VERSION and changes when that does. Glyphs are figlet's
+# The major version is drawn to the right of the logo. It is the volume layout
+# version (PLUTAINER_VOLUME_VERSION in lib/core.sh); the two move together. Glyphs are figlet's
 # "standard" font, the same as the logo; add a digit here before it is needed.
 plutainer_banner() {
   local -a logo=(

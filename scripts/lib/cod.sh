@@ -417,6 +417,12 @@ cod_resolve_game() {
   # the minimum the stage hook cannot do without: a false refusal is worse than
   # the crash loop it replaces. Checked by cod_check_gamefiles.
   COD_REQUIRED_PATHS=""
+  # User-owned directories kept in app/ and linked from where the engine reads
+  # them, as "<engine path>=<name under app/>" (adopt_user_dir in lib/fs.sh).
+  # Only paths measured to load through a link, and only where no updater
+  # writes: Plutonium's updater fills storage/<game>/raw/scripts, so T4, whose
+  # user scripts live in raw/scripts, gets only mp/ (the updater ships sp/).
+  COD_USER_DIRS=""
 
   case "$game" in
     t4mp|t4sp)
@@ -425,6 +431,7 @@ cod_resolve_game() {
       COD_DEFAULT_CONFIG_CHOICES="server_zm.cfg (zombies) or server_coop.cfg (co-op)"
       COD_REQUIRED_PATHS="zone main"
       COD_LABEL="Plutonium T4 (World at War)"
+      [[ "$game" == t4mp ]] && COD_USER_DIRS="$PLUTAINER_PLUTONIUM_DIR/storage/t4/raw/scripts/mp=scripts"
       COD_SEED_KEY="t4";  COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR/main"
       ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/main"
       ;;
@@ -433,6 +440,7 @@ cod_resolve_game() {
       if [[ "$game" == t5mp ]]; then COD_DEFAULT_CONFIG="dedicated.cfg"; else COD_DEFAULT_CONFIG="dedicated_sp.cfg"; fi
       COD_REQUIRED_PATHS="zone main"
       COD_LABEL="Plutonium T5 (Black Ops)"
+      COD_USER_DIRS="$PLUTAINER_PLUTONIUM_DIR/storage/t5/scripts=scripts"
       COD_SEED_KEY="t5";  COD_SEED_ASSET_ROOT="$PLUTAINER_PLUTONIUM_DIR/storage/t5"
       ENGINE_CONFIG_DIR="$PLUTAINER_PLUTONIUM_DIR/storage/t5"
       ;;
@@ -441,6 +449,7 @@ cod_resolve_game() {
       if [[ "$game" == t6mp ]]; then COD_DEFAULT_CONFIG="dedicated.cfg"; else COD_DEFAULT_CONFIG="dedicated_zm.cfg"; fi
       COD_REQUIRED_PATHS="zone"
       COD_LABEL="Plutonium T6 (Black Ops II)"
+      COD_USER_DIRS="$PLUTAINER_PLUTONIUM_DIR/storage/t6/scripts=scripts"
       COD_SEED_KEY="t6";  COD_SEED_ASSET_ROOT="$PLUTAINER_PLUTONIUM_DIR/storage/t6"
       ENGINE_CONFIG_DIR="$PLUTAINER_PLUTONIUM_DIR/storage/t6"
       ;;
@@ -449,6 +458,7 @@ cod_resolve_game() {
       COD_DEFAULT_CONFIG="server.cfg"
       COD_REQUIRED_PATHS="zone main"
       COD_LABEL="Plutonium IW5 (Modern Warfare 3)"
+      COD_USER_DIRS="$PLUTAINER_PLUTONIUM_DIR/storage/iw5/scripts=scripts"
       COD_SEED_KEY="iw5"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR/admin"
       ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/admin"
       ;;
@@ -457,6 +467,7 @@ cod_resolve_game() {
       COD_DEFAULT_CONFIG="server.cfg"
       COD_REQUIRED_PATHS="main zone/english"
       COD_LABEL="IW4x (Modern Warfare 2)"
+      COD_USER_DIRS="$PLUTAINER_GAMEFILES_DIR/userraw/scripts=scripts"
       COD_SEED_KEY="iw4x"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR"
       COD_SEED_CFG_ROOT="userraw"
       COD_BETA=1
@@ -467,6 +478,7 @@ cod_resolve_game() {
       COD_DEFAULT_CONFIG_CHOICES="server.cfg (multiplayer) or server_zm.cfg (zombies)"
       COD_REQUIRED_PATHS="zone"
       COD_LABEL="Ezz BOIII (Black Ops III)"
+      COD_USER_DIRS="$PLUTAINER_GAMEFILES_DIR/usermaps=usermaps"
       COD_SEED_KEY="boiii"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR"
       COD_SEED_CFG_ROOT="zone"
       COD_BETA=1
@@ -820,9 +832,16 @@ cod_stage_boiii() {
   # Workshop maps, if the user mounted any. Optional and usually absent, so it
   # is tested rather than left to link_dir_contents' warning — and mirrored
   # rather than symlinked at the top level so a map can also be dropped
-  # straight into the volume.
+  # straight into the volume. Mirrored into app/usermaps, which the engine's
+  # usermaps/ links to (COD_USER_DIRS); mirroring through that link instead
+  # would have link_dir_contents replace it with a real directory. If the user
+  # kept the engine path (a bind mount, say), mirror there as v2 did.
   if [[ -d "$PLUTAINER_SOURCE_DIR/usermaps" ]]; then
-    link_dir_contents "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" usermaps
+    if [[ -L "$PLUTAINER_GAMEFILES_DIR/usermaps" ]]; then
+      link_dir_contents "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_APP_DIR" usermaps
+    else
+      link_dir_contents "$PLUTAINER_SOURCE_DIR" "$PLUTAINER_GAMEFILES_DIR" usermaps
+    fi
   fi
 
   mkdir -p "$BOIII_APPDATA_DIR" "$(dirname "$BOIII_WINE_APPDATA")"

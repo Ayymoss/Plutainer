@@ -37,10 +37,15 @@
 #       gamedata/<game>/               # Worlds, saves, mods — never
 #                                      # touched by SteamCMD.        [Steam family]
 #       nebula/<game>/                 # Writable DSP + BepInEx overlay.
-#     .plutainer-version               # Layout marker (contains "2").
+#     .plutainer-version               # Layout marker (contains "3").
 #
 
-PLUTAINER_VOLUME_VERSION=2
+# Volume layout version, written to app/.plutainer-version and shown beside the
+# logo as the major version: the two move together. 3 adds app/scripts,
+# app/usermaps and app/mods (adopt_user_dir). The last v2 build (:v2-final)
+# accepts a 3 marker and runs the volume through the links, so rolling back
+# still works; v2 builds older than that refuse it.
+PLUTAINER_VOLUME_VERSION=3
 PLUTAINER_APP_DIR="/home/plutainer/app"
 PLUTAINER_CONFIGS_DIR="$PLUTAINER_APP_DIR/configs"
 PLUTAINER_RUNTIME_DIR="$PLUTAINER_APP_DIR/runtime"
@@ -668,6 +673,18 @@ check_volume_version() {
   if [[ -f "$marker" ]]; then
     local v
     v="$(cat "$marker" 2>/dev/null || echo "")"
+    # A v2 volume upgrades in place: the layout change itself (user files into
+    # app/) is adopt_user_dir's, on every start, so all that happens here is the
+    # marker. :v2-final accepts 3, so this does not strand a rollback.
+    if [[ "$v" == 2 ]]; then
+      ensure_volume_dirs || return 1
+      if ! { echo "$PLUTAINER_VOLUME_VERSION" > "$marker"; } 2>/dev/null; then
+        explain_unwritable_volume
+        return 1
+      fi
+      echo "[INFO] Upgraded volume layout 2 -> $PLUTAINER_VOLUME_VERSION. To roll back, use ghcr.io/ayymoss/plutainer:v2-final." >&2
+      return 0
+    fi
     if [[ "$v" != "$PLUTAINER_VOLUME_VERSION" ]]; then
       echo "[ERROR] Volume marker reports version '$v'; this image expects '$PLUTAINER_VOLUME_VERSION'." >&2
       VOLUME_CHECK_REASON="This volume is layout version '$v'; this image needs '$PLUTAINER_VOLUME_VERSION'."
@@ -677,8 +694,8 @@ check_volume_version() {
         # has already upgraded, typically after someone pins back to :v2-final.
         echo "[ERROR] A newer Plutainer has already upgraded this volume, and the upgrade is one way." >&2
         echo "[ERROR] Use the image that upgraded it (ghcr.io/ayymoss/plutainer:latest), or restore" >&2
-        echo "[ERROR] the volume from a backup taken before the upgrade. The upgrade wrote a list of" >&2
-        echo "[ERROR] everything it moved to $PLUTAINER_APP_DIR/.plutainer-migration-v${v}.log." >&2
+        echo "[ERROR] the volume from a backup taken before the upgrade. Anything the upgrade moved" >&2
+        echo "[ERROR] is listed in $PLUTAINER_APP_DIR/.plutainer-moves.log." >&2
       else
         echo "[ERROR] You appear to be running an older image against a newer volume, or vice-versa." >&2
       fi
@@ -694,13 +711,13 @@ check_volume_version() {
     return 1
   fi
 
-  # Fresh volume — initialise v2.
+  # Fresh volume — initialise at the current layout.
   ensure_volume_dirs || return 1
   if ! { echo "$PLUTAINER_VOLUME_VERSION" > "$marker"; } 2>/dev/null; then
     explain_unwritable_volume
     return 1
   fi
-  echo "[INFO] Initialised fresh v2 volume at $PLUTAINER_APP_DIR"
+  echo "[INFO] Initialised fresh layout $PLUTAINER_VOLUME_VERSION volume at $PLUTAINER_APP_DIR"
 }
 
 # Create the v2 top-level dirs, or explain why the volume is not writable.

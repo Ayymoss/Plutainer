@@ -78,6 +78,11 @@ steam_resolve_game() {
   STEAM_WORKDIR=""
   STEAM_ENGINE=""
   STEAM_DEFAULT_QUERY_PORT=""
+  # User-owned directories under the game's data dir, kept in app/ and linked
+  # back, as "<path under STEAM_DATA_DIR>=<name under app/>" (adopt_user_dir).
+  # Never a path inside the SteamCMD install: SteamCMD owns that and ships its
+  # own files there (7DTD's install Mods/ holds the TFP mods).
+  STEAM_USER_DIRS=""
 
   case "$game" in
     7dtd)
@@ -89,6 +94,9 @@ steam_resolve_game() {
       STEAM_CONFIG_FILE="serverconfig.xml"
       STEAM_QUERY="a2s"
       STEAM_ADMIN="telnet"
+      # 7DTD also loads mods from <UserDataFolder>/Mods, before the install's.
+      # Measured: a mod there loaded through the link, SteamCMD untouched.
+      STEAM_USER_DIRS="Mods=mods"
       ;;
     cs2)
       # Source 2, and the reason launch args are a hook rather than a family
