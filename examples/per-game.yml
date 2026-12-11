@@ -119,11 +119,17 @@ services:
       PLUTO_SERVER_KEY: ${IW5MP_KEY}
 
   # --------------------------------------------------------------------- IW4x
-  # Modern Warfare 2. No server key. First start downloads 1-2 GB.
+  # Modern Warfare 2. No server key. Needs the current Steam release (see
+  # docs/games.md#iw4x). First start downloads 1-2 GB, then IW4x converts
+  # fastfiles on every core at once for ~30 s and ~3 GB of memory.
   iw4x-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: iw4x-1
     restart: unless-stopped
+    # Optional: cap that first-start conversion so it can't starve other
+    # services on a shared host. It takes longer (about 75 s on 4 cores), but it
+    # doesn't lower the memory peak. Idle servers use far less than this.
+    # cpus: "4"
     ports:
       - "28964:28964/udp"
       # TCP is only needed if you host mods (modlist metadata):
