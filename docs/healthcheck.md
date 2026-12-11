@@ -29,7 +29,7 @@ Disable with `PLUTAINER_HEALTHCHECK=false`.
 
 ### Start period
 
-The healthcheck allows **five minutes** before failures count, because a first start downloads a lot (IW4x 1–2 GB, Plutonium ~500 MB, 7DTD ~17 GB through SteamCMD). During that window `docker ps` shows `starting`. A first 7DTD start will exceed five minutes on a slow connection; it shows `unhealthy` until the download finishes and then recovers on its own.
+The healthcheck allows **five minutes** before failures count, because a first start downloads a lot (IW4x 1–2 GB, Plutonium ~500 MB, 7DTD ~17 GB and CS2 ~67 GB through SteamCMD). During that window `docker ps` shows `starting`. A first CS2 start exceeds five minutes even on a 1 Gbps link, and a first 7DTD start does on a slow one; the container shows `unhealthy` until the download finishes and then recovers on its own. If you use autoheal (below), add it after that first install.
 
 ## Restart behaviour
 
