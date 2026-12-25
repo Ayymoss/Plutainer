@@ -94,9 +94,11 @@ Older CoD4x volumes shipped `my_connect_password` from upstream. Seeds never ove
 - **CoD4x**: `Server needs to provide a valid token in cvar sv_authtoken` — you have no masterserver token, so the server never registers and will not show up in the browser at all. Players can still connect directly by address. Get a 32-character token from <http://cod4master.cod4x.ovh> and set `PLUTAINER_COD4X_AUTH_TOKEN`.
 - **Plutonium**: `Could not send heartbeat to nix! … 401` means the key was rejected. Playable locally, not listed.
 
-### `steam_api.so not found` (CoD4x)
+### `steam_api.so not found` (CoD4x), or every player has the id 0
 
-Harmless on a dedicated server. Ignore it.
+The server runs, but it cannot tell players apart: ids come from Steam, so without this library everyone gets the id `0`, and bans and IW4MAdmin treat them all as one person. Images from before 2026-12-26 did not ship it. Update the image and restart; a server that has it logs `Steam: Server connected successfully`.
+
+The server needs to reach Steam for this. No Steam account or token is needed. Once it works, IW4MAdmin sees everyone as new, because their old id was `0`.
 
 ---
 

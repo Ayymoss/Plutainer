@@ -1026,6 +1026,9 @@ cod_update_cod4x() {
   # self-updated copy always wins.
   cp -n "$COD4X_ASSET_DIR"/zone/english/*.ff "$PLUTAINER_GAMEFILES_DIR/zone/english/" 2>/dev/null || true
   cp -n "$COD4X_ASSET_DIR"/main/*.iwd        "$PLUTAINER_GAMEFILES_DIR/main/"         2>/dev/null || true
+
+  # Steam, which player ids come from. Loaded from the server's own directory.
+  cp -n "$COD4X_ASSET_DIR"/steam*.so         "$PLUTAINER_GAMEFILES_DIR/"              2>/dev/null || true
 }
 
 cod_launch_cod4x() {

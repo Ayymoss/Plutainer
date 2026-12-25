@@ -176,6 +176,8 @@ Each family owns one entry script and one library. Table-driven families resolve
 
    **Two assets come from the *client* release, and are not optional.** The server release ships only binaries and plugin zips; the server refuses to load any map without `zone/english/cod4x_patchv2.ff`, which upstream publishes under `CoD4x_Client_pub`. `jcod4x_00.iwd` is referenced too. Nothing else from the client is used — `cod4x_021.dll`, `launcher.dll`, `core` and `mss` are client-side, and `cod4x_ambfix.ff` is referenced zero times by a running server. Both refs are pinned (`COD4X_SERVER_REF`, `COD4X_CLIENT_REF`) rather than tracking latest: the last server release is 2022 and the binary self-updates anyway.
 
+   **`steam_api.so` and `steamclient.so` are not optional either.** The first is CoD4x's own bridge (not Valve's `libsteam_api.so`), the second is Valve's, and both are only in the server package on cod4x.ovh, in neither GitHub release. Without them the server logs `steam_api.so not found`, starts normally, and gives every player the id `0`. The server logs in to Steam anonymously. The package is pinned by checksum (`COD4X_PACKAGE_SHA256`), because its address is a forum upload.
+
    Without `PLUTAINER_COD4X_AUTH_TOKEN` the launch passes `sv_authorizemode -1`; the server runs and is fully playable, just unlisted on the master.
 
 3. **`games/steamentry.sh`** — SteamCMD family entrypoint. **One script serves every game in the family**; per-game differences live in a table plus optional hooks in `lib/steam.sh`, so adding a game is a table row, not a new entry script. If a game ever needs a `case` block here, the abstraction has slipped.

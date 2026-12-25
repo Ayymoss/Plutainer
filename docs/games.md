@@ -84,7 +84,7 @@ Workshop maps go in `usermaps/<map name>/`, each holding that map's `workshop.js
 
 **Only `main/` and `zone/`.** The client binaries (`iw3mp.exe`, `iw3sp.exe`, `binkw32.dll`, `d3dx9_34.dll`, `mss32.dll`, the bitmaps) are never read by a dedicated server and can be deleted from your mount.
 
-Plutainer ships the server binary and the two assets a stock install lacks — `cod4x_patchv2.ff` and `jcod4x_00.iwd` — so nothing is downloaded at runtime.
+Plutainer ships the server binary, the two assets a stock install lacks — `cod4x_patchv2.ff` and `jcod4x_00.iwd` — and the Steam libraries player ids come from, so nothing is downloaded at runtime.
 
 ## Per-game notes
 

@@ -110,6 +110,20 @@ RUN set -eux; \
     wget -q -O cod4x/zone/english/cod4x_patchv2.ff "${CLIENT_URL}/cod4x_patchv2.ff"; \
     wget -q -O cod4x/main/jcod4x_00.iwd "${CLIENT_URL}/jcod4x_00.iwd"
 
+# CoD4x's Steam bridge and the Steam library it loads. Player ids come from
+# Steam: without these the server runs, but gives every player the id 0, so
+# bans and stats cannot tell people apart. They are in neither GitHub release,
+# only in the server package on CoD4x's own site (cod4x.ovh/t/releases/24).
+# The address is a forum upload, so the checksum is what pins it.
+ARG COD4X_PACKAGE_URL=https://cod4x.ovh/uploads/short-url/59kvOM9hBabZjPJRlLX029BcskI.zip
+ARG COD4X_PACKAGE_SHA256=feae346d6b4a2cc9e861e170e9072a2b72ae1afa9c3be6771515ad6a4d732451
+RUN set -eux; \
+    wget -q -O cod4x-package.zip "${COD4X_PACKAGE_URL}"; \
+    echo "${COD4X_PACKAGE_SHA256}  cod4x-package.zip" | sha256sum -c -; \
+    unzip -j cod4x-package.zip '*/steam_api.so' '*/steamclient.so' -d cod4x; \
+    chmod 755 cod4x/steam_api.so cod4x/steamclient.so; \
+    rm cod4x-package.zip
+
 # Community config seeds for first-run scaffolding. Entrypoint copies these
 # into the bind mount on start with cp -n (never overwrites user files).
 # Disable per-stack via PLUTAINER_SKIP_SEED.
