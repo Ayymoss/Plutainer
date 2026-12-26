@@ -262,6 +262,8 @@ An unregistered server **never appears in the in-game server browser**, so in pr
 
 Get a token from <http://cod4master.cod4x.ovh> and pass it as `PLUTAINER_COD4X_AUTH_TOKEN`. The engine expects exactly **32 characters**. With no token set, Plutainer passes `sv_authorizemode -1` so the server still runs rather than refusing to start.
 
+**Slots come from `sv_maxclients` in your `server.cfg`.** CoD4x itself ignores that line and runs with 16, because it only takes the number on its command line, so Plutainer passes it on from there. `PLUTAINER_EXTRA_ARGS: "+set sv_maxclients 32"` overrides it. 64 is the most. Browsers show the slots set aside by `sv_privateclients` as fewer.
+
 **RCON passwords must be at least 8 characters.** Shorter ones are refused with `No rconpassword set on server or password is shorter than 8 characters`, which reads like a wrong password rather than a too-short one.
 
 **The server self-updates.** CoD4x rewrites its own binary in `app/runtime/gamefiles/`, which is why Plutainer copies it there rather than symlinking it out of the image. Tested behaviour:

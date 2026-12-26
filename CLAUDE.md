@@ -178,6 +178,8 @@ Each family owns one entry script and one library. Table-driven families resolve
 
    **`steam_api.so` and `steamclient.so` are not optional either.** The first is CoD4x's own bridge (not Valve's `libsteam_api.so`), the second is Valve's, and both are only in the server package on cod4x.ovh, in neither GitHub release. Without them the server logs `steam_api.so not found`, starts normally, and gives every player the id `0`. The server logs in to Steam anonymously. The package is pinned by checksum (`COD4X_PACKAGE_SHA256`), because its address is a forum upload.
 
+   **`sv_maxclients` is read out of the config and passed on the command line.** It is `CVAR_INIT` in CoD4x, so by the time the config runs it only logs `sv_maxclients is write protected.` and stays at 16, whatever the seed's 24 says. It goes ahead of `PLUTAINER_EXTRA_ARGS`, and the last one wins. Measured with the seed's 4 private slots, which `getinfo` leaves out: 12 before, 20 with the seed's 24, 36 with 40 in the extra args, 12 with the line deleted.
+
    Without `PLUTAINER_COD4X_AUTH_TOKEN` the launch passes `sv_authorizemode -1`; the server runs and is fully playable, just unlisted on the master.
 
 3. **`games/steamentry.sh`** — SteamCMD family entrypoint. **One script serves every game in the family**; per-game differences live in a table plus optional hooks in `lib/steam.sh`, so adding a game is a table row, not a new entry script. If a game ever needs a `case` block here, the abstraction has slipped.

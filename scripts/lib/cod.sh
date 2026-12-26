@@ -1049,6 +1049,14 @@ cod_launch_cod4x() {
     COD_LAUNCH_CMD+=(+set sv_authorizemode "${PLUTAINER_COD4X_AUTHORIZE_MODE:--1}")
   fi
 
+  # CoD4x fixes the number of slots before it reads any config: the cfg's own
+  # line only logs "sv_maxclients is write protected", and the server runs with
+  # the default 16. So take it from there, for the setting to do what it says.
+  # Ahead of the extra args, which win.
+  local slots
+  slots="$(sed -nE 's/^[[:space:]]*(set[as]?[[:space:]]+)?sv_maxclients[[:space:]]+"?([0-9]+).*/\2/Ip' "$CONFIG_SOT_DIR/$CONFIG_FILE" 2>/dev/null | tail -n 1 || true)"
+  [[ -n "$slots" ]] && COD_LAUNCH_CMD+=(+set sv_maxclients "$slots")
+
   [[ -n "${PLUTAINER_MOD:-}" ]] && COD_LAUNCH_CMD+=(+set fs_game "$PLUTAINER_MOD")
   COD_LAUNCH_CMD+=(+exec "$CONFIG_FILE")
   cod_append_extra_args
