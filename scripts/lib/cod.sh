@@ -631,6 +631,9 @@ cod_update_plutonium() {
     echo "Skipping Plutonium update because PLUTAINER_AUTO_UPDATE is set to 'false'."
     return 0
   fi
+  if [[ -f "$marker" ]] && cod_plulocity_holds_update; then
+    return 0
+  fi
   if [[ -f "$marker" ]]; then
     echo "Checking for Plutonium updates..."
   else
@@ -1089,6 +1092,44 @@ cod_plulocity_agent_path() {
     cod4x)     echo "gamefiles/plugins/plulocity-agent.so" ;;
     iw4x)      echo "gamefiles/powrprof.dll" ;;
   esac
+}
+
+# Whether to stay on the installed Plutonium: this server is behind the proxy, its
+# game is a build the agent in this image works with, and the update's is not.
+# Updating would take it out of the network until there is a newer agent.
+#
+# Plutonium names every file's SHA-1 before anything is downloaded. If it cannot
+# be asked, or the image does not say what its agents know, nothing is held back.
+PLUTONIUM_MANIFEST_URL="https://cdn.plutoniummod.com/updater/prod/info.json"
+
+cod_plulocity_holds_update() {
+  local builds="$PLULOCITY_AGENTS_DIR/BUILDS" file="games/${GAME_NAME}.exe" installed offered
+  [[ -n "${PLULOCITY_SECRET:-}" && -f "$builds" && -f "$PLUTAINER_PLUTONIUM_DIR/$file" ]] || return 1
+  # With an agent of their own, the user knows better than this list.
+  cod_plulocity_agent_is_users && return 1
+
+  installed="$(sha1sum < "$PLUTAINER_PLUTONIUM_DIR/$file" | cut -d' ' -f1)"
+  cod_plulocity_knows "$builds" "$file" "$installed" || return 1
+  offered="$(curl -fsS --max-time 20 "$PLUTONIUM_MANIFEST_URL" 2>/dev/null \
+    | jq -r --arg file "$file" '.files[] | select(.name == $file) | .hash' 2>/dev/null)" || return 1
+  [[ -n "$offered" ]] || return 1
+  cod_plulocity_knows "$builds" "$file" "$offered" && return 1
+
+  echo "[WARN] Holding back a Plutonium update: it changes ${GAME_NAME}.exe, and the Plulocity agent in this image" >&2
+  echo "[WARN]   does not work with the new one yet. Pull a newer Plutainer image to get both. Until then this server" >&2
+  echo "[WARN]   stays on its version, which updated players may not be able to join." >&2
+}
+
+cod_plulocity_knows() {
+  grep -qiE "^need ${GAME_NAME} plutonium ${2//./\\.} ${3}\$" "$1"
+}
+
+# A file in the agent's place that Plutainer did not put there.
+cod_plulocity_agent_is_users() {
+  local dest record="$PLUTAINER_RUNTIME_DIR/.plulocity-agent"
+  dest="$PLUTAINER_RUNTIME_DIR/$(cod_plulocity_agent_path)"
+  [[ -f "$dest" ]] || return 1
+  [[ ! -f "$record" || "$(sha256sum < "$dest" | cut -d' ' -f1)" != "$(< "$record")" ]]
 }
 
 # Installs, updates or removes the agent. Never holds: without it the server

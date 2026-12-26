@@ -47,6 +47,8 @@ The agents are open source and built by [Plulocity's pipeline](https://github.co
 
 **Can I use another version?** Put your file in the place above. Plutainer leaves a file alone that it did not install, and says so in the log. Delete yours to go back.
 
-**`unsupported game binary` in the log.** The game was updated and this agent does not know the new version yet. The server runs, but not behind the proxy. Pull a newer image, or go back to the game version before.
+**`Holding back a Plutonium update` in the log.** The update has a build of the game that this image's agent does not work with. Taking it would take the server out of your network, so Plutainer stays on the installed version. Pull a newer image when there is one. Only servers with `PLULOCITY_SECRET` do this, and not with an agent of your own.
+
+**`unsupported game binary` in the log.** This agent does not know this build of the game. People can still join the server through the proxy, but cannot be moved to it or away. Pull a newer image.
 
 **`Could not install the Plulocity agent`.** The folder belongs to another user, often root after copying files in by hand. See [permissions](volumes-and-configs.md).
