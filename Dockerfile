@@ -1,3 +1,9 @@
+# Agents for servers behind Plulocity, one for each Call of Duty game. Built and
+# published by that project: https://github.com/Ayymoss/Plulocity/tree/main/src/agents
+# `:1` moves with every compatible release, so a rebuild picks up the newest.
+ARG PLULOCITY_AGENTS=ghcr.io/ayymoss/plulocity-agents:1
+FROM ${PLULOCITY_AGENTS} AS plulocity-agents
+
 # DSP's client-side Steam API refuses to start without a desktop Steam client.
 # A dedicated container should not store a user's Steam credentials, so ship a
 # pinned, checksum-verified API-compatible replacement for the owned game files
@@ -156,6 +162,10 @@ COPY --chown=plutainer:plutainer scripts/ .
 COPY --from=nebula-steam-api --chown=plutainer:plutainer \
      /out/ \
      /home/plutainer/.plutainer/nebula/steam-api/
+# Only installed into a server that has PLULOCITY_SECRET set (lib/cod.sh).
+COPY --from=plulocity-agents --chown=plutainer:plutainer \
+     / \
+     /home/plutainer/.plutainer/plulocity/
 # Everything executable, rather than a list that silently rots as scripts move
 # between directories.
 RUN find . -type f -name '*.sh' -exec chmod +x {} + && chmod +x rcon-cli

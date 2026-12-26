@@ -83,6 +83,12 @@ plutainer_hook cod stage "${COD_HOOKS[@]}"
 # --- Server binaries --------------------------------------------------------
 plutainer_hook cod update "${COD_HOOKS[@]}"
 
+# --- Plulocity agent --------------------------------------------------------
+# After the update, which may bring the directory it goes in. Only with
+# PLULOCITY_SECRET set; without it, this removes one installed earlier.
+cod_sync_plulocity_agent
+cod_enable_plulocity_agent
+
 # --- Configs ----------------------------------------------------------------
 auto_lift_user_config
 

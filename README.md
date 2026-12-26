@@ -53,6 +53,7 @@ Image: `ghcr.io/ayymoss/plutainer:latest`, amd64. arm64 hosts: pin `:v2-final`, 
 | Understand where configs and logs live | [Volumes & configs](docs/volumes-and-configs.md) |
 | Send RCON commands | [RCON](docs/rcon.md) |
 | Connect IW4MAdmin | [IW4MAdmin](docs/iw4madmin.md) |
+| Join servers into one network behind a proxy | [Plulocity](docs/plulocity.md) |
 | Know when a server counts as healthy | [Healthcheck & restarts](docs/healthcheck.md) |
 | Fix something that's broken | **[Troubleshooting & FAQ](docs/troubleshooting.md)** |
 | Copy a working compose file | [Examples](examples/) |

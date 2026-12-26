@@ -1059,8 +1059,89 @@ cod_launch_cod4x() {
 
   [[ -n "${PLUTAINER_MOD:-}" ]] && COD_LAUNCH_CMD+=(+set fs_game "$PLUTAINER_MOD")
   COD_LAUNCH_CMD+=(+exec "$CONFIG_FILE")
+
+  # CoD4x loads only the plugins it is told to. Skipped if the cfg already does.
+  if [[ -n "${PLULOCITY_SECRET:-}" ]] \
+      && ! grep -qiE '^[[:space:]]*loadPlugin[[:space:]]+"?plulocity-agent' "$CONFIG_SOT_DIR/$CONFIG_FILE" 2>/dev/null; then
+    COD_LAUNCH_CMD+=(+loadPlugin plulocity-agent)
+  fi
+
   cod_append_extra_args
   cod_append_map_rotate +map_rotate
+}
+
+# --- Plulocity ---------------------------------------------------------------
+#
+# Plulocity (https://github.com/Ayymoss/Plulocity) is a proxy that joins several
+# servers into one network. Each server behind it runs an agent, a library the
+# game loads. The image has one for every game here, but only a server with
+# PLULOCITY_SECRET set gets it: it is native code inside the game, tied to exact
+# game builds, so it must not be able to affect anyone who does not use it.
+
+PLULOCITY_AGENTS_DIR="/home/plutainer/.plutainer/plulocity"
+
+# Where each engine loads it from, relative to the volume's runtime/. IW4x has no
+# plugins, so there it takes the name of a Windows library the game imports.
+cod_plulocity_agent_path() {
+  case "$COD_ENGINE" in
+    plutonium) echo "plutonium/plugins/plulocity-agent.dll" ;;
+    ezz)       echo "gamefiles/boiii/plugins/plulocity-agent.dll" ;;
+    cod4x)     echo "gamefiles/plugins/plulocity-agent.so" ;;
+    iw4x)      echo "gamefiles/powrprof.dll" ;;
+  esac
+}
+
+# Installs, updates or removes the agent. Never holds: without it the server
+# still runs, only not behind the proxy.
+#
+# The checksum of what was installed is kept, and only a file that still has it
+# is replaced or removed. Anything else was put there by the user.
+cod_sync_plulocity_agent() {
+  local rel dest src record="$PLUTAINER_RUNTIME_DIR/.plulocity-agent" present="" installed="" shipped
+  rel="$(cod_plulocity_agent_path)"
+  dest="$PLUTAINER_RUNTIME_DIR/$rel"
+  src="$PLULOCITY_AGENTS_DIR/$GAME_NAME/$(basename "$rel")"
+  [[ -f "$dest" ]]   && present="$(sha256sum < "$dest" | cut -d' ' -f1)"
+  [[ -f "$record" ]] && installed="$(< "$record")"
+
+  if [[ -z "${PLULOCITY_SECRET:-}" ]]; then
+    if [[ -n "$present" && "$present" == "$installed" ]]; then
+      rm -f "$dest" || { echo "[WARN] Could not remove the Plulocity agent, $dest." >&2; return 0; }
+      echo "[INFO] PLULOCITY_SECRET is not set; removed the Plulocity agent (runtime/$rel)."
+    fi
+    rm -f "$record" || true
+    return 0
+  fi
+
+  if [[ ! "${PLULOCITY_AGENT_PORT:-}" =~ ^[0-9]+$ ]]; then
+    echo "[WARN] PLULOCITY_SECRET is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
+  fi
+  if [[ -n "$present" && "$present" != "$installed" ]] && ! cmp -s "$src" "$dest"; then
+    echo "[INFO] Plulocity agent: using your own runtime/$rel. Delete it to get the one in this image."
+    return 0
+  fi
+  if [[ ! -f "$src" ]]; then
+    echo "[WARN] This image has no Plulocity agent for ${GAME_NAME}; the server runs without it." >&2
+    return 0
+  fi
+
+  shipped="$(sha256sum < "$src" | cut -d' ' -f1)"
+  if [[ "$present" != "$shipped" ]]; then
+    { mkdir -p "$(dirname "$dest")" && cp -f "$src" "$dest"; } \
+      || { echo "[WARN] Could not install the Plulocity agent as $dest." >&2; return 0; }
+  fi
+  echo "$shipped" > "$record" || true
+  echo "[INFO] Plulocity agent $(cat "$PLULOCITY_AGENTS_DIR/VERSION" 2>/dev/null || true): runtime/$rel"
+  echo "[INFO]   sha256 $shipped, source https://github.com/Ayymoss/Plulocity"
+}
+
+# What makes the game load it, for the two that do not look for plugins
+# themselves. Runs before the launch hook.
+cod_enable_plulocity_agent() {
+  [[ -n "${PLULOCITY_SECRET:-}" && "$COD_ENGINE" == iw4x ]] || return 0
+  # Wine otherwise prefers its own library of that name.
+  [[ "${WINEDLLOVERRIDES:-}" == *powrprof* ]] \
+    || export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}powrprof=n,b"
 }
 
 # --- shared launch-argument helpers ----------------------------------------

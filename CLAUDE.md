@@ -19,6 +19,7 @@ User-facing docs are split by concern; `README.md` is a landing page and should 
 | `docs/volumes-and-configs.md` | Volume layout, config symlink flow, raw mode, logs, permissions |
 | `docs/rcon.md` | Passwords, `rcon-cli`, who may send RCON |
 | `docs/iw4madmin.md` | Sidecar setup, parser table, the T5/T6 whitelist explanation |
+| `docs/plulocity.md` | Running behind the Plulocity proxy: the agent, where it goes, how to remove it |
 | `docs/healthcheck.md` | What healthy means, restart behaviour, autoheal |
 | `docs/troubleshooting.md` | Symptom-first FAQ |
 | `examples/*.yml` | Copy-paste compose files |
@@ -68,6 +69,10 @@ The capability checks stay even though every image now has every binary: the `co
 **`IW4X_LAUNCHER_REF` is load-bearing — do not remove it.** The Dockerfile fetches the launcher inside a `RUN`, so the layer cache key never changes on its own and upstream changes stay invisible until eviction. CI resolves the upstream release tag and passes it to key the cache. The download URL is also built from that tag (`launcher-<tag without v>-x86_64-linux-glibc.tar.xz`), never looked up through `api.github.com` inside the build: an unauthenticated API call from a shared runner was rate-limited into an empty answer and broke the 2026-12-07 build. With no build arg (a local build) the tag comes from the `releases/latest` redirect, which is not an API call.
 
 Seed configs are a single `COPY seed-configs/`; the files are vendored (see below), not fetched at build time.
+
+## Plulocity agents
+
+The image carries one agent per Call of Duty game, copied from `ghcr.io/ayymoss/plulocity-agents:1` (build arg `PLULOCITY_AGENTS`, for a local image). `cod_sync_plulocity_agent` in `lib/cod.sh` installs it after the update step **only when `PLULOCITY_SECRET` is set**, and removes it when it is not. Keep it opt-in: it is native code tied to exact game builds. The checksum of what was installed is in `runtime/.plulocity-agent`; a file without that checksum is the user's and is never replaced or removed. Two games need more than the file: CoD4x gets `+loadPlugin` (its launch hook), IW4x a `WINEDLLOVERRIDES` entry.
 
 ## Architecture
 
