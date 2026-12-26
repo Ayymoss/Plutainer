@@ -15,9 +15,9 @@ Each server behind it needs Plulocity's **agent**, a library the game loads. Plu
       PLULOCITY_SERVER_NUMBER: "1"            # 0 to 15, different for each server of a network
 ```
 
-A server that only stands for the network in Plutonium's server list also needs `PLULOCITY_LISTING: "1"`, and is the only one with a real `PLUTO_SERVER_KEY`. See [Plulocity's quickstart](https://github.com/Ayymoss/Plulocity/blob/main/docs/quickstart.md#4-get-into-the-server-list).
+**The network's server list entry is up to the proxy**, which has the key or token for it. So give the servers none: any text will do as `PLUTO_SERVER_KEY`, and leave `PLUTAINER_COD4X_AUTH_TOKEN` out. Only Black Ops multiplayer differs: there, one server has the key. See [Plulocity's quickstart](https://github.com/Ayymoss/Plulocity/blob/main/docs/quickstart.md#4-get-into-the-server-list).
 
-**Do not publish the agent's port to the internet.** Only the proxy needs to reach it. Neither does the game port need publishing: players come in through the proxy.
+**Do not publish the agent's port to the internet**, neither TCP nor UDP. Only the proxy needs to reach it. Neither does the game port need publishing: players come in through the proxy.
 
 The proxy itself is a separate container. See [Plulocity's own documentation](https://github.com/Ayymoss/Plulocity/blob/main/docs/networks.md) for that, and for what each game needs.
 
