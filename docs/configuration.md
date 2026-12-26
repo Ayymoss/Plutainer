@@ -56,6 +56,7 @@ These only apply to one engine family.
 | `PLULOCITY_SECRET` | Installs the agent of the [Plulocity](plulocity.md) proxy. Unset, nothing of it is installed | Call of Duty |
 | `PLULOCITY_AGENT_PORT` | TCP port the agent listens on, for the proxy only. Needed with `PLULOCITY_SECRET` | Call of Duty |
 | `PLULOCITY_SERVER_NUMBER` | `0` to `15`, different for each server of a network. Needed with `PLULOCITY_SECRET` | Call of Duty |
+| `PLULOCITY_LISTING` | `1` on the server that stands for a [Plulocity](plulocity.md) network in the server list, and only there | Plutonium |
 | `PLUTAINER_STEAM_BETA` | Steam branch to install instead of the default, e.g. `latest_experimental` | SteamCMD games |
 | `PLUTAINER_STEAM_BETA_PASSWORD` | Password for a private Steam branch | SteamCMD games |
 | `PLUTAINER_STEAM_VALIDATE` | `true` adds `validate` to the SteamCMD update, re-checking every file. Slow; use after a corrupted install | SteamCMD games |
