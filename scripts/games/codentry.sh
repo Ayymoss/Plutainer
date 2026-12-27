@@ -11,6 +11,8 @@
 #             mount), so a mistake is reported before a ~500 MB download
 #   stage     mirror the read-only game files into the volume, because the
 #             engine needs to write next to them
+#   agent     behind Plulocity's proxy only: receive the agent, which says what
+#             builds of the game it works with
 #   update    fetch the server binaries (Plutonium updater, iw4x-launcher,
 #             boiii.exe, or CoD4x's staged binary)
 #   auto-lift a real cfg the user left at the engine path is the strongest
@@ -80,10 +82,14 @@ done
 echo "[INFO] Linking game files..."
 plutainer_hook cod stage "${COD_HOOKS[@]}"
 
+# --- Plulocity agent, part one ----------------------------------------------
+# With PLULOCITY_SECRET set, this gets it from the proxy.
+cod_receive_plulocity_agent
+
 # --- Server binaries --------------------------------------------------------
 plutainer_hook cod update "${COD_HOOKS[@]}"
 
-# --- Plulocity agent --------------------------------------------------------
+# --- Plulocity agent, part two ----------------------------------------------
 # After the update, which may bring the directory it goes in. Only with
 # PLULOCITY_SECRET set; without it, this removes one installed earlier.
 cod_sync_plulocity_agent

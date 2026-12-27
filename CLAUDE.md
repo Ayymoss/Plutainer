@@ -72,7 +72,7 @@ Seed configs are a single `COPY seed-configs/`; the files are vendored (see belo
 
 ## Plulocity agents
 
-The image carries one agent per Call of Duty game, copied from `ghcr.io/ayymoss/plulocity-agents:1` (build arg `PLULOCITY_AGENTS`, for a local image). `cod_sync_plulocity_agent` in `lib/cod.sh` installs it after the update step **only when `PLULOCITY_SECRET` is set**, and removes it when it is not. Keep it opt-in: it is native code tied to exact game builds. The checksum of what was installed is in `runtime/.plulocity-agent`; a file without that checksum is the user's and is never replaced or removed. Two games need more than the file: CoD4x gets `+loadPlugin` (its launch hook), IW4x a `WINEDLLOVERRIDES` entry.
+The image carries none. Plulocity's proxy hands a server its agent at every start, so a new one needs no release here. **Only when `PLULOCITY_SECRET` is set**, `cod_receive_plulocity_agent` in `lib/cod.sh` runs `receive-agent.py`, which answers the proxy at `PLULOCITY_AGENT_PORT` until the game takes that port over, and keeps what it gets in `runtime/.plulocity`. That is before the update step, because the `BUILDS` that comes along decides whether a Plutonium update is held back. With an agent for this game from an earlier start it waits 15 seconds, otherwise for as long as it takes. After the update step `cod_sync_plulocity_agent` installs it, or removes it when the secret is not set. Keep it opt-in: it is native code tied to exact game builds. The checksum of what was installed is in `runtime/.plulocity-agent`; a file without that checksum is the user's and is never replaced or removed. Two games need more than the file: CoD4x gets `+loadPlugin` (its launch hook), IW4x a `WINEDLLOVERRIDES` entry.
 
 ## Architecture
 

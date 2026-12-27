@@ -1077,11 +1077,17 @@ cod_launch_cod4x() {
 #
 # Plulocity (https://github.com/Ayymoss/Plulocity) is a proxy that joins several
 # servers into one network. Each server behind it runs an agent, a library the
-# game loads. The image has one for every game here, but only a server with
-# PLULOCITY_SECRET set gets it: it is native code inside the game, tied to exact
-# game builds, so it must not be able to affect anyone who does not use it.
+# game loads. The proxy has them, and hands this server the one for its game at
+# every start, so a new agent only takes an update of the proxy, not of this
+# image. Only a server with PLULOCITY_SECRET set asks for one: it is native code
+# inside the game, tied to exact game builds, so it must not be able to affect
+# anyone who does not use it.
 
-PLULOCITY_AGENTS_DIR="/home/plutainer/.plutainer/plulocity"
+# What the proxy handed over last: the agent, and which builds agents work with.
+PLULOCITY_AGENTS_DIR="$PLUTAINER_RUNTIME_DIR/.plulocity"
+
+# How long to wait for the proxy with an agent from an earlier start at hand.
+PLULOCITY_PATIENCE=15
 
 # Where each engine loads it from, relative to the volume's runtime/. IW4x has no
 # plugins, so there it takes the name of a Windows library the game imports.
@@ -1094,12 +1100,44 @@ cod_plulocity_agent_path() {
   esac
 }
 
+# Gets the agent from the proxy. Before the update step, which needs to know what
+# builds it works with. With none from an earlier start, it waits for as long as
+# it takes: this server is only reachable through the proxy, and the game would
+# have to be started again to load an agent that came later.
+cod_receive_plulocity_agent() {
+  [[ -n "${PLULOCITY_SECRET:-}" ]] || return 0
+  if [[ ! "${PLULOCITY_AGENT_PORT:-}" =~ ^[0-9]+$ ]]; then
+    echo "[WARN] PLULOCITY_SECRET is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
+    return 0
+  fi
+  cod_plulocity_agent_is_users && return 0
+
+  local patience=0 rc=0
+  if cod_plulocity_has_agent; then
+    patience="$PLULOCITY_PATIENCE"
+    echo "[INFO] Plulocity agent: asking the proxy for it..."
+  else
+    echo "[INFO] Plulocity agent: waiting for the proxy to hand it over. The server starts once it has..."
+  fi
+  python3 /home/plutainer/.plutainer/receive-agent.py \
+    "$PLULOCITY_AGENT_PORT" "$GAME_NAME" "$PLULOCITY_AGENTS_DIR" "$patience" || rc=$?
+  if (( rc != 0 )) && cod_plulocity_has_agent; then
+    echo "[WARN] Plulocity agent: the proxy did not hand one over; using the one from an earlier start." >&2
+  fi
+}
+
+# Whether there is one for this game, which the volume may have changed since.
+cod_plulocity_has_agent() {
+  [[ -f "$PLULOCITY_AGENTS_DIR/$(basename "$(cod_plulocity_agent_path)")" \
+    && "$(cat "$PLULOCITY_AGENTS_DIR/GAME" 2>/dev/null)" == "$GAME_NAME" ]]
+}
+
 # Whether to stay on the installed Plutonium: this server is behind the proxy, its
-# game is a build the agent in this image works with, and the update's is not.
-# Updating would take it out of the network until there is a newer agent.
+# game is a build the proxy's agent works with, and the update's is not. Updating
+# would take it out of the network until there is a newer agent.
 #
 # Plutonium names every file's SHA-1 before anything is downloaded. If it cannot
-# be asked, or the image does not say what its agents know, nothing is held back.
+# be asked, or the proxy did not say what its agents know, nothing is held back.
 PLUTONIUM_MANIFEST_URL="https://cdn.plutoniummod.com/updater/prod/info.json"
 
 cod_plulocity_holds_update() {
@@ -1115,9 +1153,9 @@ cod_plulocity_holds_update() {
   [[ -n "$offered" ]] || return 1
   cod_plulocity_knows "$builds" "$file" "$offered" && return 1
 
-  echo "[WARN] Holding back a Plutonium update: it changes ${GAME_NAME}.exe, and the Plulocity agent in this image" >&2
-  echo "[WARN]   does not work with the new one yet. Pull a newer Plutainer image to get both. Until then this server" >&2
-  echo "[WARN]   stays on its version, which updated players may not be able to join." >&2
+  echo "[WARN] Holding back a Plutonium update: it changes ${GAME_NAME}.exe, and Plulocity's agent does not work with" >&2
+  echo "[WARN]   the new one yet. Update the proxy and restart this server to get both. Until then it stays on its" >&2
+  echo "[WARN]   version, which updated players may not be able to join." >&2
 }
 
 cod_plulocity_knows() {
@@ -1141,7 +1179,7 @@ cod_sync_plulocity_agent() {
   local rel dest src record="$PLUTAINER_RUNTIME_DIR/.plulocity-agent" present="" installed="" shipped
   rel="$(cod_plulocity_agent_path)"
   dest="$PLUTAINER_RUNTIME_DIR/$rel"
-  src="$PLULOCITY_AGENTS_DIR/$GAME_NAME/$(basename "$rel")"
+  src="$PLULOCITY_AGENTS_DIR/$(basename "$rel")"
   [[ -f "$dest" ]]   && present="$(sha256sum < "$dest" | cut -d' ' -f1)"
   [[ -f "$record" ]] && installed="$(< "$record")"
 
@@ -1151,18 +1189,16 @@ cod_sync_plulocity_agent() {
       echo "[INFO] PLULOCITY_SECRET is not set; removed the Plulocity agent (runtime/$rel)."
     fi
     rm -f "$record" || true
+    rm -rf "$PLULOCITY_AGENTS_DIR" || true
     return 0
   fi
 
-  if [[ ! "${PLULOCITY_AGENT_PORT:-}" =~ ^[0-9]+$ ]]; then
-    echo "[WARN] PLULOCITY_SECRET is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
-  fi
   if [[ -n "$present" && "$present" != "$installed" ]] && ! cmp -s "$src" "$dest"; then
-    echo "[INFO] Plulocity agent: using your own runtime/$rel. Delete it to get the one in this image."
+    echo "[INFO] Plulocity agent: using your own runtime/$rel. Delete it to get the proxy's."
     return 0
   fi
-  if [[ ! -f "$src" ]]; then
-    echo "[WARN] This image has no Plulocity agent for ${GAME_NAME}; the server runs without it." >&2
+  if ! cod_plulocity_has_agent; then
+    echo "[WARN] There is no Plulocity agent for ${GAME_NAME}; the server runs without it." >&2
     return 0
   fi
 

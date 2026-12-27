@@ -2,7 +2,7 @@
 
 [Plulocity](https://github.com/Ayymoss/Plulocity) is a proxy for Call of Duty servers. Players join one address and move between the servers behind it without reconnecting. Works with every Call of Duty game Plutainer runs.
 
-Each server behind it needs Plulocity's **agent**, a library the game loads. Plutainer has it built in. It is installed **only if you set `PLULOCITY_SECRET`**; without that, nothing of it goes near your server.
+Each server behind it needs Plulocity's **agent**, a library the game loads. The proxy hands it over each time the server starts, so newer agents come with an update of the proxy. This happens **only if you set `PLULOCITY_SECRET`**; without that, nothing of it goes near your server.
 
 ## Setting it up
 
@@ -17,13 +17,16 @@ Each server behind it needs Plulocity's **agent**, a library the game loads. Plu
 
 **The network's server list entry is up to the proxy**, which has the key or token for it. So give the servers none: any text will do as `PLUTO_SERVER_KEY`, and leave `PLUTAINER_COD4X_AUTH_TOKEN` out. Only Black Ops multiplayer differs: there, one server has the key. See [Plulocity's quickstart](https://github.com/Ayymoss/Plulocity/blob/main/docs/quickstart.md#4-get-into-the-server-list).
 
-**Do not publish the agent's port to the internet**, neither TCP nor UDP. Only the proxy needs to reach it. Neither does the game port need publishing: players come in through the proxy.
+**Do not publish the agent's port to the internet**, neither TCP nor UDP. Only the proxy needs to reach it, and whoever else does and has the secret can put their own code into the server. Neither does the game port need publishing: players come in through the proxy.
 
 The proxy itself is a separate container. See [Plulocity's own documentation](https://github.com/Ayymoss/Plulocity/blob/main/docs/networks.md) for that, and for what each game needs.
+
+**The first start waits for the proxy**, for as long as it takes. Later ones wait up to 15 seconds, and then use the agent from last time.
 
 The startup log says what was installed:
 
 ```
+[INFO] Plulocity agent: asking the proxy for it...
 [INFO] Plulocity agent 1.0.0: runtime/plutonium/plugins/plulocity-agent.dll
 [INFO]   sha256 43501cc5..., source https://github.com/Ayymoss/Plulocity
 ```
@@ -45,10 +48,14 @@ The agents are open source and built by [Plulocity's pipeline](https://github.co
 
 **How do I remove it?** Remove `PLULOCITY_SECRET` and recreate the container. Plutainer deletes the file it installed.
 
-**Can I use another version?** Put your file in the place above. Plutainer leaves a file alone that it did not install, and says so in the log. Delete yours to go back.
+**How do I update it?** Update the proxy, then restart the server. The proxy's log names servers with another agent than its own.
 
-**`Holding back a Plutonium update` in the log.** The update has a build of the game that this image's agent does not work with. Taking it would take the server out of your network, so Plutainer stays on the installed version. Pull a newer image when there is one. Only servers with `PLULOCITY_SECRET` do this, and not with an agent of your own.
+**Can I use another version?** Put your file in the place above. Plutainer leaves a file alone that it did not install, says so in the log, and does not wait for the proxy. Delete yours to go back.
 
-**`unsupported game binary` in the log.** This agent does not know this build of the game. People can still join the server through the proxy, but cannot be moved to it or away. Pull a newer image.
+**`still waiting for the proxy` in the log.** The proxy is not running, cannot reach `PLULOCITY_AGENT_PORT`, or has not got this server in its `network.json`. If it can be reached but is too old to hand out agents, or has another secret, the log says so. If the server is for another game than the network, the proxy's log does.
+
+**`Holding back a Plutonium update` in the log.** The update has a build of the game that the agent does not work with. Taking it would take the server out of your network, so Plutainer stays on the installed version. Update the proxy when there is a newer one, then restart the server. Only servers with `PLULOCITY_SECRET` do this, and not with an agent of your own.
+
+**`unsupported game binary` in the log.** This agent does not know this build of the game. People can still join the server through the proxy, but cannot be moved to it or away. Update the proxy, then restart the server.
 
 **`Could not install the Plulocity agent`.** The folder belongs to another user, often root after copying files in by hand. See [permissions](volumes-and-configs.md).
