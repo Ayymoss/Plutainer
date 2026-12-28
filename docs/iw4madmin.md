@@ -136,7 +136,7 @@ At every start it gets them from [IW4MAdmin's repository](https://github.com/Rai
 - **Your changes to them** are not kept. Yours is moved there too, and the original comes back. To keep a changed script, leave this off.
 - **Other scripts of yours** are left alone.
 - **Without internet**, the ones from the last start stay.
-- **CoD1, United Offensive and CoD2** only start scripts from a mod. Without a `PLUTAINER_MOD`, the server gets one named `mods/iw4madmin`, with nothing in it that players have to download.
+- **CoD1, United Offensive and CoD2x** only start scripts from a mod. Without a `PLUTAINER_MOD`, the server gets one named `mods/iw4madmin`, with nothing in it that players have to download. Their server browsers show it as modded then. CoD2 needs no mod for them.
 - **With a `_callbacksetup` script of your own** on CoD4x, CoD1, United Offensive or CoD2, nothing is installed: that file also starts these scripts. Add the lines with `thread` from [theirs](https://github.com/RaidMax/IW4M-Admin/tree/develop/GameFiles/GameInterface) to yours, and install them by hand.
 
 ## The symlink trap: no events at all

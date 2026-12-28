@@ -1356,6 +1356,11 @@ cod_launch_activision() {
   fi
   [[ "$GAME_NAME" == cod2x ]] && ! plutainer_flag PLUTAINER_AUTO_UPDATE && COD_LAUNCH_CMD+=(+set sv_update 0)
   [[ -n "${PLUTAINER_MOD:-}" ]] && COD_LAUNCH_CMD+=(+set fs_game "$PLUTAINER_MOD")
+  # What IW4MAdmin's scripts are started by, if they were installed.
+  local name value _
+  if [[ -f "$PLUTAINER_RUNTIME_DIR/iw4madmin-scripts.set" ]]; then
+    while read -r name value _; do COD_LAUNCH_CMD+=(+set "$name" "$value"); done < "$PLUTAINER_RUNTIME_DIR/iw4madmin-scripts.set"
+  fi
   COD_LAUNCH_CMD+=(+exec "$CONFIG_FILE")
   cod_append_extra_args
   cod_append_map_rotate +map_rotate
@@ -1585,12 +1590,12 @@ cod_append_map_rotate() {
 # The image has none, and knows neither their names nor where they go: that is in
 # GameFiles/install.json there, so they can change without a build of this image.
 
-# CoD1, UO and CoD2 start scripts from a mod only. This makes one up for servers
-# that have none. Before the game's table is read, which goes by PLUTAINER_MOD.
+# CoD1, UO and CoD2x start scripts from a mod only. This makes one up for servers
+# that have none. CoD2 has an add-on that can do without. Before the game's table is read, which goes by PLUTAINER_MOD.
 cod_default_script_mod() {
   cod_wants_iw4madmin_scripts && [[ -z "${PLUTAINER_MOD:-}" ]] || return 0
   case "${PLUTAINER_GAME:-}" in
-    cod1|coduo|cod2|cod2x)
+    cod1|coduo|cod2x)
       export PLUTAINER_MOD="mods/iw4madmin"
       mkdir -p "$PLUTAINER_APP_DIR/$PLUTAINER_MOD" ;;
   esac
