@@ -38,6 +38,7 @@ The startup log says what was installed:
 | Plutonium (T4, T5, T6, IW5) | `plutonium/plugins/plulocity-agent.dll` |
 | Black Ops III | `gamefiles/boiii/plugins/plulocity-agent.dll` |
 | CoD4x | `gamefiles/plugins/plulocity-agent.so` |
+| CoD1, United Offensive, CoD2 | no agent; with `PLULOCITY_SECRET` set the server warns and runs without it |
 | IW4x | `gamefiles/powrprof.dll` |
 
 **`powrprof.dll` in an IW4x server is the agent.** IW4x has no plugins, so the agent takes the name of a Windows library that the game loads. Its file properties say what it is. Your own game files are mounted read-only and never touched.

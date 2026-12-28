@@ -6,7 +6,8 @@
 # There are three families, and they are *platforms* rather than engines:
 #
 #   cod     Quake-derived servers Plutainer installs and runs itself
-#           (Plutonium, IW4x, Ezz BOIII, CoD4x). You supply the game files.
+#           (Plutonium, IW4x, Ezz BOIII, CoD4x, and the original CoD1,
+#           United Offensive and CoD2 servers). You supply the game files.
 #   steam   Servers SteamCMD installs (7DTD, CS2, L4D2, HL2:DM). You supply
 #           nothing.
 #   nebula  Dyson Sphere Program under Wine with the Nebula multiplayer mod.
@@ -225,7 +226,7 @@ plutainer_print_command() {
     done
     case "$arg" in
       -GSLTToken=*) arg="-GSLTToken=<redacted>" ;;
-      +sv_setsteamaccount|+rcon_password|+sv_password|-password) redact_next=true ;;
+      +sv_setsteamaccount|+rcon_password|+rconPassword|+sv_password|-password) redact_next=true ;;
     esac
     shown+=( "$arg" )
   done

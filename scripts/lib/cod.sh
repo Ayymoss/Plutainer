@@ -1,9 +1,10 @@
 #!/bin/bash
 #
 # The `cod` family: Quake-derived servers Plutainer installs and runs itself —
-# Plutonium (T4/T5/T6/IW5), IW4x, Ezz BOIII and CoD4x.
+# Plutonium (T4/T5/T6/IW5), IW4x, Ezz BOIII, CoD4x, and Activision's own servers
+# for Call of Duty, United Offensive and Call of Duty 2.
 #
-# One entry script (games/codentry.sh) serves all ten games; what differs
+# One entry script (games/codentry.sh) serves every game here; what differs
 # between them lives in the table below and in the hook functions beneath it.
 # Adding a game should mean a table row and a couple of hooks, not a new entry
 # script.
@@ -14,7 +15,7 @@
 #   - plain-text *.cfg files the engine `+exec`s from a fixed directory, with
 #     app/configs/ as the source of truth and symlinks fanned out to the engine
 #   - an `rcon_password` cvar, and the Quake3 connectionless query protocol
-#   - Wine, with CoD4x the sole exception (native 32-bit Linux binary)
+#   - Wine, except CoD4x, CoD1, UO and CoD2 (native 32-bit Linux binaries)
 #
 # None of that applies to the steam family, which is why the two live in
 # separate files.
@@ -140,12 +141,12 @@ ensure_config_present() {
 }
 
 _rcon_missing_warning() {
-  echo "[WARN] Could not parse rcon_password from ${CONFIG_PATH}." >&2
+  echo "[WARN] Could not parse ${COD_RCON_CVAR} from ${CONFIG_PATH}." >&2
   echo "  Healthcheck and rcon-cli will not work until this is set." >&2
   echo "  Expected format in your cfg file:" >&2
-  echo "    set rcon_password \"your_password_here\"" >&2
+  echo "    set ${COD_RCON_CVAR} \"your_password_here\"" >&2
   echo "  Single quotes and unquoted values are accepted; commented (//) lines are ignored." >&2
-  echo "  Do NOT set rcon_password via PLUTAINER_EXTRA_ARGS — Plutainer cannot read it back." >&2
+  echo "  Do NOT set ${COD_RCON_CVAR} via PLUTAINER_EXTRA_ARGS — Plutainer cannot read it back." >&2
 }
 
 # Extract the RCON password from the user's config file. Handles:
@@ -155,17 +156,18 @@ _rcon_missing_warning() {
 #   rcon_password "value"           (bare; T6/T7 community cfgs do this)
 # Strips line comments (//...) before searching. Picks the last uncommented
 # match, in case the cfg overrides itself.
+# The name is COD_RCON_CVAR, which is rcon_password for all but CoD1 and UO.
 # Sets RCON_PASSWORD on success; returns 1 + warning on failure.
 extract_rcon_password() {
   RCON_PASSWORD=""
   if [[ ! -f "${CONFIG_PATH}" ]]; then
-    echo "[WARN] Config file not found at ${CONFIG_PATH} — cannot extract rcon_password." >&2
+    echo "[WARN] Config file not found at ${CONFIG_PATH} — cannot extract ${COD_RCON_CVAR}." >&2
     return 1
   fi
 
   local line
   line=$(sed -e 's|//.*$||' "${CONFIG_PATH}" \
-    | grep -iE '^[[:space:]]*(set[a]?[[:space:]]+)?rcon_password[[:space:]]+' \
+    | grep -iE "^[[:space:]]*(set[a]?[[:space:]]+)?${COD_RCON_CVAR}[[:space:]]+" \
     | tail -1)
 
   if [[ -z "$line" ]]; then
@@ -280,13 +282,14 @@ apply_rcon_password() {
   # Python rather than sed: the password is arbitrary user input and would need
   # escaping against sed's replacement metacharacters (& \ and the delimiter).
   local result
-  result=$(RCON_TARGET="$target" RCON_DESIRED="$desired" python3 - <<'PY'
+  result=$(RCON_TARGET="$target" RCON_DESIRED="$desired" RCON_CVAR="$COD_RCON_CVAR" python3 - <<'PY'
 import os
 import re
 import sys
 
 path = os.environ['RCON_TARGET']
 desired = os.environ['RCON_DESIRED']
+cvar = os.environ['RCON_CVAR']
 
 with open(path, 'r', encoding='utf-8', errors='surrogateescape') as fh:
     lines = fh.read().split('\n')
@@ -294,7 +297,7 @@ with open(path, 'r', encoding='utf-8', errors='surrogateescape') as fh:
 # Same forms extract_rcon_password() reads back, so a value written here is
 # always one it can find again.
 pattern = re.compile(
-    r'^(?P<lead>\s*(?:set[a]?\s+)?rcon_password\s+)'
+    r'^(?P<lead>\s*(?:set[a]?\s+)?' + cvar + r'\s+)'
     r'(?P<value>"[^"]*"|\'[^\']*\'|\S+)'
     r'(?P<rest>.*)$',
     re.IGNORECASE,
@@ -323,7 +326,7 @@ if not matched:
     lines.extend([
         '',
         '// Added by Plutainer from PLUTAINER_RCON_PASSWORD.',
-        'set rcon_password %s' % replacement,
+        'set %s %s' % (cvar, replacement),
         '',
     ])
     changed = True
@@ -340,9 +343,9 @@ PY
   }
 
   if [[ "$result" == "changed" ]]; then
-    echo "[INFO] rcon_password set from PLUTAINER_RCON_PASSWORD (${#desired} chars) in ${CONFIG_FILE}."
+    echo "[INFO] ${COD_RCON_CVAR} set from PLUTAINER_RCON_PASSWORD (${#desired} chars) in ${CONFIG_FILE}."
   else
-    echo "[INFO] rcon_password in ${CONFIG_FILE} already matches PLUTAINER_RCON_PASSWORD."
+    echo "[INFO] ${COD_RCON_CVAR} in ${CONFIG_FILE} already matches PLUTAINER_RCON_PASSWORD."
   fi
 
   if [[ "$desired" == *'"'* ]]; then
@@ -377,8 +380,9 @@ cod_resolve_admin_endpoint() {
 #
 # Fields set by cod_resolve_game:
 #
-#   COD_ENGINE            plutonium | iw4x | ezz | cod4x
-#   BASE_GAME             t4 | t5 | t6 | iw5 | iw4x | boiii | cod4x
+#   COD_ENGINE            plutonium | iw4x | ezz | cod4x | activision
+#   BASE_GAME             t4 | t5 | t6 | iw5 | iw4x | boiii | cod4x |
+#                         cod1 | coduo | cod2
 #   COD_DEFAULT_PORT      port when PLUTAINER_PORT is unset
 #   COD_SEED_KEY          seed-configs/<key>, empty for no seed bundle
 #   COD_SEED_ASSET_ROOT   where non-cfg seed files land
@@ -392,7 +396,8 @@ cod_resolve_admin_endpoint() {
 #
 # Games this family serves. derive_family() consults this, so adding a game is
 # a change to this file and nothing else.
-COD_GAMES=(t4mp t4sp t5mp t5sp t6mp t6zm iw5mp iw4x boiii cod4x)
+COD_GAMES=(t4mp t4sp t5mp t5sp t6mp t6zm iw5mp iw4x boiii cod4x
+           cod1 coduo cod2 cod2x)
 
 cod_is_known_game() {
   local candidate="$1" game
@@ -417,6 +422,14 @@ cod_resolve_game() {
   # the minimum the stage hook cannot do without: a false refusal is worse than
   # the crash loop it replaces. Checked by cod_check_gamefiles.
   COD_REQUIRED_PATHS=""
+  # 1 when those paths may differ in case: Steam ships CoD1 with Main/, other
+  # installs have main/, and the stage hook takes either.
+  COD_PATHS_NOCASE=""
+  # The directories of paks the activision hooks mirror and read.
+  COD_PAK_DIRS=""
+  # The config's name for the RCON password. CoD1 and UO spell it as Quake 3 did
+  # and ignore the later rcon_password.
+  COD_RCON_CVAR="rcon_password"
   # User-owned directories kept in app/ and linked from where the engine reads
   # them, as "<engine path>=<name under app/>" (adopt_user_dir in lib/fs.sh).
   # Only paths measured to load through a link, and only where no updater
@@ -503,6 +516,30 @@ cod_resolve_game() {
       COD_SEED_CFG_ROOT="main"
       ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/main"
       ;;
+    cod1|coduo|cod2|cod2x)
+      # dedicated.cfg, not server.cfg: CoD1's pak0.pk3 has a server.cfg of its
+      # own, and the engine prefers it (cod_validate_activision).
+      COD_ENGINE="activision"; BASE_GAME="$game"; COD_DEFAULT_PORT=28960
+      COD_DEFAULT_CONFIG="dedicated.cfg"
+      COD_REQUIRED_PATHS="main/pak0.pk3"; COD_PATHS_NOCASE=1; COD_PAK_DIRS="main"
+      COD_USER_DIRS="$PLUTAINER_GAMEFILES_DIR/mods=mods"
+      COD_SEED_KEY="$game"; COD_SEED_ASSET_ROOT="$PLUTAINER_GAMEFILES_DIR"
+      COD_SEED_CFG_ROOT="main"
+      ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/main"
+      case "$game" in
+        cod1)  COD_LABEL="Call of Duty (1.5)"
+               COD_RCON_CVAR="rconPassword" ;;
+        coduo) COD_LABEL="Call of Duty: United Offensive (1.51)"
+               COD_RCON_CVAR="rconPassword"
+               COD_REQUIRED_PATHS="main/pak0.pk3 uo/pakuo00.pk3"; COD_PAK_DIRS="main uo"
+               COD_SEED_CFG_ROOT="uo"
+               ENGINE_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/uo" ;;
+        cod2)  COD_LABEL="Call of Duty 2 (1.3)"
+               COD_REQUIRED_PATHS="main/iw_00.iwd" ;;
+        cod2x) COD_LABEL="CoD2x (Call of Duty 2)"; BASE_GAME="cod2"
+               COD_REQUIRED_PATHS="main/iw_00.iwd" ;;
+      esac
+      ;;
     *)
       echo "[ERROR] '${game}' is not a known Call of Duty game." >&2
       return 1
@@ -529,7 +566,7 @@ cod_resolve_mod_config_dir() {
       esac
       ;;
     iw4x)  MOD_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/$PLUTAINER_MOD" ;;
-    cod4x) MOD_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/$PLUTAINER_MOD" ;;
+    cod4x|activision) MOD_CONFIG_DIR="$PLUTAINER_GAMEFILES_DIR/$PLUTAINER_MOD" ;;
   esac
 }
 
@@ -552,11 +589,35 @@ cod_resolve_mod_config_dir() {
 # Without it a wrong mount produces "missing ... skipping symlink" warnings,
 # then an engine crash every 30 seconds. Two cases read differently: nothing
 # mounted at all, and the right files one folder down (the commonest mistake).
+# Whether <dir>/<path> exists, ignoring case where the table says to.
+cod_has_path() {
+  if [[ -n "$COD_PATHS_NOCASE" ]]; then
+    [[ -n "$(cod_find_nocase "$1" "$2")" ]]
+  else
+    [[ -e "$1/$2" ]]
+  fi
+}
+
+# Print <dir>/<path> as it is spelt on disk, ignoring case, or nothing. An exact
+# match wins at each level.
+cod_find_nocase() {
+  local at="$1" part next
+  local -a parts
+  IFS=/ read -ra parts <<< "$2"
+  for part in "${parts[@]}"; do
+    next="$at/$part"
+    [[ -e "$next" ]] || next="$(find "$at" -mindepth 1 -maxdepth 1 -iname "$part" -print -quit 2>/dev/null)"
+    [[ -n "$next" ]] || return 0
+    at="$next"
+  done
+  echo "$at"
+}
+
 cod_check_gamefiles() {
   [[ -n "$COD_REQUIRED_PATHS" ]] || return 0
   local p missing=()
   for p in $COD_REQUIRED_PATHS; do
-    [[ -e "$PLUTAINER_SOURCE_DIR/$p" ]] || missing+=("$p")
+    cod_has_path "$PLUTAINER_SOURCE_DIR" "$p" || missing+=("$p")
   done
   (( ${#missing[@]} )) || return 0
 
@@ -576,7 +637,7 @@ cod_check_gamefiles() {
     [[ -d "$sub" ]] || continue
     ok=true
     for p in $COD_REQUIRED_PATHS; do
-      [[ -e "$sub$p" ]] || { ok=false; break; }
+      cod_has_path "${sub%/}" "$p" || { ok=false; break; }
     done
     [[ "$ok" == true ]] && candidates+=("$(basename "$sub")")
   done
@@ -1073,6 +1134,221 @@ cod_launch_cod4x() {
   cod_append_map_rotate +map_rotate
 }
 
+# --- Activision's own servers: CoD1, United Offensive, CoD2 -------------------
+#
+# Native 32-bit Linux binaries from 2005/2006 that never update, so they run
+# straight from the image and nothing about them is kept in the volume. What
+# differs between the games is the binary, the add-on preloaded into it and,
+# for UO, a second game directory.
+
+ACTIVISION_DIR="/home/plutainer/.plutainer/activision"
+
+# Pinned like the image's binaries; after that CoD2x's own updater takes over.
+COD2X_REF="1.4.6.8"
+COD2X_SHA256="f16fecc3e1be1aa33adecd2735ad24b1ad1329c46c4512e85af166fa835f965f"
+COD2X_LIB="$PLUTAINER_GAMEFILES_DIR/libCoD2x.so"
+
+cod_stage_activision() {
+  local dir src
+  for dir in $COD_PAK_DIRS; do
+    src="$(cod_find_nocase "$PLUTAINER_SOURCE_DIR" "$dir")"
+    activision_link_paks "$src" "$PLUTAINER_GAMEFILES_DIR/$dir"
+  done
+
+  src="$(cod_find_nocase "$PLUTAINER_SOURCE_DIR" localization.txt)"
+  if [[ -n "$src" ]]; then
+    ln -sfn "$src" "$PLUTAINER_GAMEFILES_DIR/localization.txt"
+  else
+    echo "[WARN] missing $PLUTAINER_SOURCE_DIR/localization.txt" >&2
+  fi
+
+  # The last pak each game's final patch brought. Without it this is an older
+  # version's files, and a pure server refuses every up-to-date player.
+  local newest
+  case "$BASE_GAME" in
+    cod1)  newest="main/pakb.pk3" ;;
+    coduo) newest="uo/pakuo07.pk3" ;;
+    cod2)  newest="main/iw_15.iwd" ;;
+  esac
+  [[ -e "$PLUTAINER_GAMEFILES_DIR/$newest" ]] || echo \
+    "[WARN] $newest is missing: these do not look like fully patched ${COD_LABEL} files, so players may be refused." >&2
+}
+
+# Mirror a game directory's paks, and only those, into a real directory. The
+# rest of a Windows install's main/ is of no use to a server and some of it
+# would do harm: a games_mp.log link would send the server's log into the
+# read-only mount.
+#
+# CoD2x's own iwd is never taken from the mount. The game's folder has one once
+# a player installed CoD2x there, and on a stock server it would join the
+# checksum list that every client has to match. A cod2x server writes its own.
+# Args: <source dir> <destination dir>
+activision_link_paks() {
+  local src="$1" dest="$2" f name
+  [[ -L "$dest" ]] && rm -f "$dest"
+  mkdir -p "$dest"
+  while IFS= read -r -d '' f; do
+    name="$(basename "$f")"
+    [[ "${name,,}" == iw_cod2x* ]] && continue
+    [[ -e "$dest/$name" && ! -L "$dest/$name" ]] && continue
+    ln -sfn "$f" "$dest/$name"
+  done < <(find "$src" -mindepth 1 -maxdepth 1 \( -iname '*.pk3' -o -iname '*.iwd' \) -print0)
+  find "$dest" -maxdepth 1 -xtype l ! -name '*.cfg' -delete 2>/dev/null || true
+}
+
+activision_binary() {
+  case "$BASE_GAME" in
+    cod1)  echo "$ACTIVISION_DIR/cod1/cod_lnxded" ;;
+    coduo) echo "$ACTIVISION_DIR/coduo/coduo_lnxded" ;;
+    cod2)  echo "$ACTIVISION_DIR/cod2/cod2_lnxded" ;;
+  esac
+}
+
+# Nothing to download. The game code of CoD1 and UO is a library the server
+# loads from its game directory; CoD2 has it built in.
+cod_update_activision() {
+  [[ -x "$(activision_binary)" ]] || hold_indefinitely \
+    "The ${COD_LABEL} server is not available in this image.
+  Activision published a 32-bit x86 Linux binary only, so it cannot run on any
+  other architecture."
+
+  # With a mod, the library is loaded from the mod's folder and nowhere else, and
+  # mods do not bring it: without a copy there the server stops with "failed
+  # dlopen() completely".
+  #
+  # Copied, not linked: vcodlib finds the library by looking for this path in
+  # /proc/self/maps, which shows a link's target instead. It then crashed the
+  # server with signal 11 on the first map.
+  case "$BASE_GAME" in
+    cod1)  activision_copy cod1/game.mp.i386.so main ;;
+    coduo) activision_copy cod1/game.mp.i386.so main
+           activision_copy coduo/game.mp.uo.i386.so uo ;;
+  esac
+  if [[ -n "${PLUTAINER_MOD:-}" ]]; then
+    case "$BASE_GAME" in
+      cod1)  activision_copy cod1/game.mp.i386.so "$PLUTAINER_MOD" keep ;;
+      coduo) activision_copy coduo/game.mp.uo.i386.so "$PLUTAINER_MOD" keep ;;
+    esac
+  fi
+  case "$BASE_GAME" in
+    # Left by a cod2x server on the same volume: see activision_link_paks.
+    cod2)  rm -f "$PLUTAINER_GAMEFILES_DIR"/main/iw_CoD2x*.iwd ;;
+  esac
+}
+
+# Args: <file under ACTIVISION_DIR> <directory under gamefiles> [keep: leave a
+#       different file alone, for a mod that does bring its own]
+activision_copy() {
+  local dest="$PLUTAINER_GAMEFILES_DIR/$2/$(basename "$1")"
+  [[ "${3:-}" == keep && -e "$dest" ]] && return 0
+  mkdir -p "$(dirname "$dest")"
+  cmp -s "$ACTIVISION_DIR/$1" "$dest" && [[ ! -L "$dest" ]] && return 0
+  rm -f "$dest"
+  cp "$ACTIVISION_DIR/$1" "$dest"
+}
+
+# CoD2x replaces its own library in place, so unlike the rest it lives in the
+# volume. The first copy is fetched here because its repository states no
+# licence and the image therefore does not carry it.
+cod_update_cod2x() {
+  cod_update_activision
+  [[ -f "$COD2X_LIB" ]] && return 0
+
+  echo "First container run detected. Downloading CoD2x ${COD2X_REF}..."
+  local url="https://github.com/callofduty2x/CoD2x/releases/download/v${COD2X_REF}/CoD2x_${COD2X_REF}_linux.zip"
+  local tmp="$PLUTAINER_RUNTIME_DIR/.cod2x-download"
+  rm -rf "$tmp"; mkdir -p "$tmp"
+  if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp/cod2x.zip" "$url" \
+      && echo "$COD2X_SHA256  $tmp/cod2x.zip" | sha256sum -c --quiet - \
+      && unzip -q -j -o "$tmp/cod2x.zip" '*libCoD2x.so' -d "$tmp"; then
+    mv -f "$tmp/libCoD2x.so" "$COD2X_LIB"
+  fi
+  rm -rf "$tmp"
+  [[ -f "$COD2X_LIB" ]] || hold_indefinitely "CoD2x could not be downloaded from github.com, or did not match its checksum.
+  Check that this container can reach github.com, then restart it. PLUTAINER_GAME=cod2
+  needs no download and accepts CoD2x players too."
+}
+
+# These engines read a config inside a pak before the file of the same name on
+# disk. CoD1's pak0.pk3 has a server.cfg, so a user's own would be ignored
+# without a word and the server would run as "CoDHost" with no RCON password.
+cod_validate_activision() {
+  # These three load a library from the volume (see cod_update_activision).
+  if [[ "$GAME_NAME" != cod2 && ",$(findmnt -no OPTIONS -T "$PLUTAINER_GAMEFILES_DIR" 2>/dev/null)," == *,noexec,* ]]; then
+    hold_indefinitely "The app volume is mounted 'noexec', and ${COD_LABEL} loads part of its server from there.
+  Put the volume on a filesystem that allows it, or remount without noexec."
+  fi
+
+  local dir hits
+  local -a paks=()
+  for dir in $COD_PAK_DIRS; do
+    paks+=("$PLUTAINER_GAMEFILES_DIR/$dir")
+  done
+  hits="$(python3 - "$CONFIG_SOT_DIR" "${paks[@]}" <<'PY'
+import os, sys, zipfile
+configs = {f.lower(): f for f in os.listdir(sys.argv[1]) if f.lower().endswith(".cfg")}
+for d in sys.argv[2:]:
+    for f in sorted(os.listdir(d)):
+        if f.lower().endswith((".pk3", ".iwd")):
+            try:
+                names = zipfile.ZipFile(os.path.join(d, f)).namelist()
+            except (OSError, zipfile.BadZipFile):
+                print("BAD", f)
+                continue
+            for n in names:
+                if n.lower() in configs:
+                    print("CFG", configs.pop(n.lower()), f)
+PY
+)" || return 0
+
+  local kind name pak
+  while read -r kind name pak; do
+    case "$kind" in
+      BAD) echo "[WARN] $name is not a readable pak; copy it again from your game install." >&2 ;;
+      CFG)
+        if [[ "${name,,}" == "${CONFIG_FILE,,}" ]]; then
+          hold_indefinitely "${COD_LABEL} has a '${name}' of its own inside ${pak} and would read that instead of yours.
+  Rename app/configs/${name} (dedicated.cfg is the default) and set PLUTAINER_CONFIG_FILE to match."
+        fi
+        echo "[WARN] configs/${name} will be ignored if you exec it: ${pak} has a file of that name, which wins." >&2
+        ;;
+    esac
+  done <<< "$hits"
+}
+
+cod_launch_activision() {
+  COD_WORKDIR="$PLUTAINER_GAMEFILES_DIR"
+
+  local preload=""
+  case "$GAME_NAME" in
+    cod1)  preload="$ACTIVISION_DIR/cod1/vcodlib.so" ;;
+    cod2)  preload="$ACTIVISION_DIR/cod2/libcod2.so" ;;
+    cod2x) preload="$COD2X_LIB" ;;
+  esac
+
+  # Through env, so that only the game sees the two variables: exported, every
+  # 64-bit program in this script would complain about the 32-bit libraries.
+  COD_LAUNCH_CMD=(env "LD_LIBRARY_PATH=$ACTIVISION_DIR/lib")
+  [[ -n "$preload" ]] && COD_LAUNCH_CMD+=("LD_PRELOAD=$preload")
+  COD_LAUNCH_CMD+=(
+    "$(activision_binary)"
+    +set fs_basepath "$PLUTAINER_GAMEFILES_DIR"
+    +set fs_homepath "$PLUTAINER_GAMEFILES_DIR"
+    # `dedicated 2` is a public (master-listed) server; `1` is LAN.
+    +set dedicated "${PLUTAINER_DEDICATED:-2}"
+    +set net_port "$ACTIVE_PORT"
+    # No console to type into, and PunkBuster's servers are long gone.
+    +set ttycon 0
+    +set sv_punkbuster 0
+  )
+
+  [[ "$GAME_NAME" == cod2x ]] && ! plutainer_flag PLUTAINER_AUTO_UPDATE && COD_LAUNCH_CMD+=(+set sv_update 0)
+  [[ -n "${PLUTAINER_MOD:-}" ]] && COD_LAUNCH_CMD+=(+set fs_game "$PLUTAINER_MOD")
+  COD_LAUNCH_CMD+=(+exec "$CONFIG_FILE")
+  cod_append_extra_args
+  cod_append_map_rotate +map_rotate
+}
+
 # --- Plulocity ---------------------------------------------------------------
 #
 # Plulocity (https://github.com/Ayymoss/Plulocity) is a proxy that joins several
@@ -1106,6 +1382,11 @@ cod_plulocity_agent_path() {
 # have to be started again to load an agent that came later.
 cod_receive_plulocity_agent() {
   [[ -n "${PLULOCITY_SECRET:-}" ]] || return 0
+  # Waiting for one that does not exist would keep the server down forever.
+  if [[ -z "$(cod_plulocity_agent_path)" ]]; then
+    echo "[WARN] Plulocity has no agent for ${COD_LABEL}; the server runs without it." >&2
+    return 0
+  fi
   if [[ ! "${PLULOCITY_AGENT_PORT:-}" =~ ^[0-9]+$ ]]; then
     echo "[WARN] PLULOCITY_SECRET is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
     return 0
@@ -1178,6 +1459,7 @@ cod_plulocity_agent_is_users() {
 cod_sync_plulocity_agent() {
   local rel dest src record="$PLUTAINER_RUNTIME_DIR/.plulocity-agent" present="" installed="" shipped
   rel="$(cod_plulocity_agent_path)"
+  [[ -n "$rel" ]] || return 0
   dest="$PLUTAINER_RUNTIME_DIR/$rel"
   src="$PLULOCITY_AGENTS_DIR/$(basename "$rel")"
   [[ -f "$dest" ]]   && present="$(sha256sum < "$dest" | cut -d' ' -f1)"

@@ -72,7 +72,7 @@ class Quake3Client:
 
         if not cfg["password"]:
             raise SystemExit(
-                "No rcon_password is set in this server's config, so RCON is disabled.\n"
+                "No RCON password is set in this server's config, so RCON is disabled.\n"
                 "Set PLUTAINER_RCON_PASSWORD and restart, or add the line yourself."
             )
         self.server = quake3.Quake3Server(

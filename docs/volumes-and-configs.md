@@ -47,7 +47,7 @@ What you write yourself lives at the top of `app/`, beside `configs/`. The game 
 | `iw5mp` | `scripts/` | `plutonium/storage/iw5/scripts` |
 | `iw4x` | `scripts/` | `gamefiles/userraw/scripts` |
 | `boiii` | `usermaps/` | `gamefiles/usermaps` |
-| `iw4x`, `cod4x` | `mods/` | `gamefiles/mods` |
+| `iw4x`, `cod4x`, `cod1`, `coduo`, `cod2`, `cod2x` | `mods/` | `gamefiles/mods` |
 | `t4mp`, `t4sp`, `t5mp`, `t5sp`, `t6mp`, `t6zm` | `mods/` | `plutonium/storage/<t4\|t5\|t6>/mods` |
 | `7dtd` | `mods/` | `gamedata/7dtd/Mods` |
 

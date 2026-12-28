@@ -184,6 +184,53 @@ services:
       # 32-character token from http://cod4master.cod4x.ovh
       # PLUTAINER_COD4X_AUTH_TOKEN: ${COD4X_TOKEN}
 
+  # ------------------------------------------------------------ Call of Duty 2
+  # Takes players with the plain Steam game and players with CoD2x. The other
+  # tag, cod2x, takes only the second kind but bans by hardware ID. See
+  # docs/games.md before choosing it.
+  # The gamefiles mount is the game folder from Steam (main/, localization.txt).
+  cod2-1:
+    image: ghcr.io/ayymoss/plutainer:latest
+    container_name: cod2-1
+    restart: unless-stopped
+    ports: ["28966:28966/udp"]
+    volumes:
+      - /opt/game-files/IW2ServerFiles:/home/plutainer/gamefiles:ro
+      - ./cod2-1:/home/plutainer/app
+    environment:
+      PLUTAINER_GAME: cod2
+      PLUTAINER_PORT: "28966"
+      PLUTAINER_RCON_PASSWORD: ${COD2_RCON}
+
+  # -------------------------------------- Call of Duty and United Offensive
+  # Versions 1.5 and 1.51, as sold on Steam. United Offensive installs into the
+  # Call of Duty folder, so both servers use the same mount.
+  cod1-1:
+    image: ghcr.io/ayymoss/plutainer:latest
+    container_name: cod1-1
+    restart: unless-stopped
+    ports: ["28967:28967/udp"]
+    volumes:
+      - /opt/game-files/IW1ServerFiles:/home/plutainer/gamefiles:ro
+      - ./cod1-1:/home/plutainer/app
+    environment:
+      PLUTAINER_GAME: cod1
+      PLUTAINER_PORT: "28967"
+      PLUTAINER_RCON_PASSWORD: ${COD1_RCON}
+
+  coduo-1:
+    image: ghcr.io/ayymoss/plutainer:latest
+    container_name: coduo-1
+    restart: unless-stopped
+    ports: ["28968:28968/udp"]
+    volumes:
+      - /opt/game-files/IW1ServerFiles:/home/plutainer/gamefiles:ro
+      - ./coduo-1:/home/plutainer/app
+    environment:
+      PLUTAINER_GAME: coduo
+      PLUTAINER_PORT: "28968"
+      PLUTAINER_RCON_PASSWORD: ${CODUO_RCON}
+
   # ------------------------------------------------------------- SteamCMD
   # These install themselves. No gamefiles mount, no Steam login, no key.
   # Budget the disk: CS2 ~67 GB, 7DTD ~17 GB, L4D2 ~9 GB, HL2:DM ~6 GB.

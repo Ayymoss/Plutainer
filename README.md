@@ -1,6 +1,6 @@
 # Plutainer
 
-Run a dedicated game server in Docker. One image, thirteen games, configured with environment variables.
+Run a dedicated game server in Docker. One image, sixteen games, configured with environment variables.
 
 ```yaml
 services:
@@ -32,6 +32,9 @@ services:
 | Modern Warfare 2 (IW4x) | `iw4x` | No key |
 | Black Ops III | `boiii` | Ezz BOIII. No key |
 | Modern Warfare (CoD4x) | `cod4x` | Multiplayer only. Needs a [masterserver token](docs/games.md#cod4x-modern-warfare) to appear in the server browser |
+| Call of Duty 2 | `cod2`, `cod2x` | Start with `cod2`: it takes both stock and CoD2x players. [Which one?](docs/games.md#call-of-duty-2-cod2-cod2x) |
+| Call of Duty | `cod1` | Version 1.5, the one Steam sells. No key |
+| Call of Duty: United Offensive | `coduo` | Version 1.51, the one Steam sells. No key |
 | 7 Days to Die | `7dtd` | Native Linux server. Installed by SteamCMD; no gamefiles mount |
 | Counter-Strike 2 | `cs2` | Source 2. Installed by SteamCMD; ~67 GB. Needs a [GSLT](docs/games.md#the-source-games-cs2-l4d2-hl2dm) to be listed |
 | Left 4 Dead 2 | `l4d2` | Source engine. Installed by SteamCMD; no gamefiles mount |
@@ -62,7 +65,7 @@ Image: `ghcr.io/ayymoss/plutainer:latest`, amd64. arm64 hosts: pin `:v2-final`, 
 ## What Plutainer does for you
 
 - **Writes a working config on first start.** Community defaults are seeded into `app/configs/`, and never overwrite files you've edited.
-- **Fetches the server binaries and mods.** Plutonium, IW4x and BOIII updaters run at startup; CoD4x ships in the image; the SteamCMD games install themselves; Nebula and its Thunderstore dependencies update together. You supply base game files only for the games that need them.
+- **Fetches the server binaries and mods.** Plutonium, IW4x and BOIII updaters run at startup; the servers for CoD4x, CoD1, United Offensive and CoD2 ship in the image; the SteamCMD games install themselves; Nebula and its Thunderstore dependencies update together. You supply base game files only for the games that need them.
 - **Puts every config in one folder.** Edit `app/configs/whatever.cfg`; Plutainer symlinks it to wherever the engine expects it.
 - **Keeps logs findable.** `app/logs/` holds a stable link to each active log file, wherever the game moved them.
 - **Fails loudly, not endlessly.** A misconfiguration holds the container in `Up` with a readable error instead of a restart loop.
@@ -79,6 +82,9 @@ Plutonium-specific game issues are out of scope, and some familiarity with Docke
 - Corey, for a production testing ground @ <https://cukservers.net/>
 - HGM, for the name 'Plutainer' @ <https://hgmserve.rs/>
 - The config authors credited in [Games](docs/games.md#bundled-configs).
+- [zk_libcod](https://github.com/ibuddieat/zk_libcod) (MIT), [vcodlib](https://github.com/strfejump/vcodlib-1.5) (GPL-3.0)
+  and [CoD2x](https://github.com/callofduty2x/CoD2x), which keep the CoD2 and CoD1 servers going, and
+  [cod.pm](https://cod.pm) for keeping Activision's Linux servers available.
 - [Nebula](https://github.com/NebulaModTeam/nebula) for DSP multiplayer, and
   [Goldberg Steam Emulator](https://gitlab.com/Mr_Goldberg/goldberg_emulator) for the
   pinned headless Steam API compatibility layer (license included in the image).

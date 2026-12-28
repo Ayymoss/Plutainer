@@ -6,8 +6,8 @@ Every setting is an environment variable. Only two are required.
 
 | Variable | Description |
 | --- | --- |
-| `PLUTAINER_GAME` | Which game — `t4mp`, `t4sp`, `t5mp`, `t5sp`, `t6mp`, `t6zm`, `iw5mp`, `iw4x`, `boiii`, `cod4x`, `7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`, `nebula` |
-| `PLUTAINER_CONFIG_FILE` | Which config to run, e.g. `dedicated_zm.cfg`. Must exist in `app/configs/` — Plutainer seeds one on first start ([names per game](games.md)). Optional everywhere except `t4sp` and `boiii`: each game defaults to its seeded config (`t4mp` `server.cfg`, `t5mp` `dedicated.cfg`, `t5sp` `dedicated_sp.cfg`, `t6mp` `dedicated.cfg`, `t6zm` `dedicated_zm.cfg`, `iw5mp`/`iw4x`/`cod4x` `server.cfg`). `t4sp` (`server_zm.cfg` or `server_coop.cfg`) and `boiii` (`server.cfg` or `server_zm.cfg`) serve two modes, so you name one |
+| `PLUTAINER_GAME` | Which game — `t4mp`, `t4sp`, `t5mp`, `t5sp`, `t6mp`, `t6zm`, `iw5mp`, `iw4x`, `boiii`, `cod4x`, `cod1`, `coduo`, `cod2`, `cod2x`, `7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`, `nebula` |
+| `PLUTAINER_CONFIG_FILE` | Which config to run, e.g. `dedicated_zm.cfg`. Must exist in `app/configs/` — Plutainer seeds one on first start ([names per game](games.md)). Optional everywhere except `t4sp` and `boiii`: each game defaults to its seeded config (`t4mp` `server.cfg`, `t5mp` `dedicated.cfg`, `t5sp` `dedicated_sp.cfg`, `t6mp` `dedicated.cfg`, `t6zm` `dedicated_zm.cfg`, `iw5mp`/`iw4x`/`cod4x` `server.cfg`, `cod1`/`coduo`/`cod2`/`cod2x` `dedicated.cfg`). `t4sp` (`server_zm.cfg` or `server_coop.cfg`) and `boiii` (`server.cfg` or `server_zm.cfg`) serve two modes, so you name one |
 
 Plutonium games (`t4*`, `t5*`, `t6*`, `iw5mp`) also require `PLUTO_SERVER_KEY`.
 
@@ -50,7 +50,7 @@ These only apply to one engine family.
 | `IW4X_NET_LOG_IP` | `IP:port` for remote netlogging (`g_log_add`) | IW4x |
 | `PLUTAINER_COD4X_AUTH_TOKEN` | Masterserver token, 32 characters, from <http://cod4master.cod4x.ovh>. Without one the server runs but is never listed in the server browser | CoD4x |
 | `PLUTAINER_COD4X_AUTHORIZE_MODE` | `sv_authorizemode` used when no token is set (default `-1`) | CoD4x |
-| `PLUTAINER_DEDICATED` | `dedicated` value: `2` public, `1` LAN (default `2`) | CoD4x |
+| `PLUTAINER_DEDICATED` | `dedicated` value: `2` public, `1` LAN, which keeps the server out of the server list (default `2`) | CoD4x, CoD1, United Offensive, CoD2 |
 | `PLUTAINER_RCON_WHITELIST` | Extra addresses allowed to send RCON, comma separated. See [IW4MAdmin](iw4madmin.md) | T5, T6 |
 | `PLUTAINER_RCON_WHITELIST_GATEWAY` | `false` stops auto-whitelisting the Docker gateway (default `true`) | T5, T6 |
 | `PLULOCITY_SECRET` | Gets the agent of the [Plulocity](plulocity.md) proxy from there and installs it. Unset, nothing of it is installed | Call of Duty |
@@ -82,7 +82,7 @@ These only apply to one engine family.
 
 | Game | Default |
 | --- | --- |
-| t4, t5, iw4x, cod4x | 28960 |
+| t4, t5, iw4x, cod4x, cod1, coduo, cod2, cod2x | 28960 |
 | t6 | 4976 |
 | iw5 | 27016 |
 | boiii | 27017 |

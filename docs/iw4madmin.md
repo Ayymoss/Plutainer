@@ -110,6 +110,8 @@ Leave the loopback default when the management client runs on the host. For IW4M
 | CoD4x | `CoD4x Parser` | `games_mp.log` |
 | 7 Days to Die | `7 Days to Die Parser` | `server-output.log` |
 
+**CoD1, United Offensive and CoD2 have no parser** in IW4MAdmin, so it cannot manage them. Use `rcon-cli`.
+
 IW4MAdmin needs a pre-existing `IW4MAdminSettings.json` before its container will start — it won't generate one unattended.
 
 ## The symlink trap: no events at all

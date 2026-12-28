@@ -1,7 +1,7 @@
 #!/bin/bash
 #
-# Entry script for the `cod` family — every Plutonium, IW4x, BOIII and CoD4x
-# game. Nothing in here is specific to one of them: the per-game facts
+# Entry script for the `cod` family — every Plutonium, IW4x, BOIII, CoD4x,
+# CoD1, UO and CoD2 game. Nothing in here is specific to one of them: the per-game facts
 # live in the table in lib/cod.sh, and the per-engine steps are hooks it
 # defines.
 #

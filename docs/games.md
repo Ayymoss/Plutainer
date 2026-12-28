@@ -13,6 +13,9 @@ What each game needs from you, and what Plutainer supplies. Find your game, chec
 | Modern Warfare 2 | `iw4x` | no | 28960 | `server.cfg`, `serverlan.cfg`, `partyserver.cfg`, `partyserverlan.cfg` |
 | Black Ops III | `boiii` | no | 27017 | `server.cfg`, `server_zm.cfg` |
 | Modern Warfare | `cod4x` | token, to be listed | 28960 | `server.cfg` |
+| Call of Duty 2 | `cod2` `cod2x` | no | 28960 | `dedicated.cfg` |
+| Call of Duty | `cod1` | no | 28960 | `dedicated.cfg` |
+| Call of Duty: United Offensive | `coduo` | no | 28960 | `dedicated.cfg` |
 | 7 Days to Die | `7dtd` | no | 26900 | `serverconfig.xml`, from the installed server |
 | Counter-Strike 2 | `cs2` | token, to be listed | 27015 | `server.cfg` |
 | Left 4 Dead 2 | `l4d2` | no | 27015 | `server.cfg` |
@@ -85,6 +88,28 @@ Workshop maps go in `usermaps/<map name>/`, each holding that map's `workshop.js
 **Only `main/` and `zone/`.** The client binaries (`iw3mp.exe`, `iw3sp.exe`, `binkw32.dll`, `d3dx9_34.dll`, `mss32.dll`, the bitmaps) are never read by a dedicated server and can be deleted from your mount.
 
 Plutainer ships the server binary, the two assets a stock install lacks — `cod4x_patchv2.ff` and `jcod4x_00.iwd` — and the Steam libraries player ids come from, so nothing is downloaded at runtime.
+
+### CoD1, United Offensive and CoD2
+
+The game folder from Steam, as it is. Only these parts are read:
+
+| Game | Needed |
+| --- | --- |
+| `cod1` | `Main/` and `localization.txt` |
+| `coduo` | `Main/`, `uo/` and `localization.txt` |
+| `cod2`, `cod2x` | `main/` and `localization.txt` |
+
+United Offensive installs into the Call of Duty folder and needs CoD1's files too, so **one copy serves both `cod1` and `coduo`**. `Main` and `main` both work. The server binaries are in the image, so there is nothing else to supply.
+
+From those folders Plutainer links only the `.pk3` and `.iwd` files. Put custom maps there as well, or in a mod. A CoD2x client leaves an `iw_CoD2x_01.iwd` in the game folder; it is skipped, because a stock CoD2 player does not have it and would be refused.
+
+**Never delete paks to save space.** The server sends every player the list of its paks' checksums, and a missing one gets them refused. The images, sounds and videos *inside* the paks can be emptied, as long as each file's name, size and checksum entry stays. We ran it that way: CoD1 with United Offensive went from 2.1 GB to 361 MB and CoD2 from 3.5 GB to 887 MB, every stock map loaded, and a real Steam client joined each game. `tools/slim-paks.py` does this on a copy:
+
+```bash
+python3 tools/slim-paks.py "/path/to/Call of Duty" /opt/game-files/IW1ServerFiles
+```
+
+Never use slimmed files to play the game.
 
 ## Per-game notes
 
@@ -248,9 +273,62 @@ It also gets `-quiet-crash`, so a crash cannot stop on a dialog nobody can dismi
 
 Don't put anything of your own in `app/runtime/boiii/` outside `user/`. Plutainer keeps `data/` identical to the update server's file list, and BOIII's own updater deletes anything else it finds there.
 
+### Call of Duty 2 (`cod2`, `cod2x`)
+
+**Pick `cod2` unless you have a reason not to.** Both run Activision's own 1.3 server, natively and without Wine. They differ in the add-on, and with it in who can join:
+
+| | `cod2` | `cod2x` |
+| --- | --- | --- |
+| Add-on | [zk_libcod](https://github.com/ibuddieat/zk_libcod) | [CoD2x](https://github.com/callofduty2x/CoD2x) |
+| Players with the plain Steam game | **join** | refused, with a link to CoD2x |
+| Players with CoD2x | join | join |
+| Players we counted on such servers | 262 to 401 | 0 to 58 |
+| Player ID, which bans go by | from the CD key | from the player's hardware |
+| First start | nothing to download | downloads CoD2x (3 MB) from GitHub |
+| Updates | with the image | CoD2x updates itself; `PLUTAINER_AUTO_UPDATE=false` stops it |
+
+The counts are hourly samples of the public server lists from 01:00 to 11:00 UK time on 28 December 2026. Only players whose score or ping was changing were counted, which leaves out idle bots but not active ones.
+
+**When `cod2x` is worth it.** A ban on `cod2x` sticks to the player's PC, not to a CD key they can change. CoD2x also blocks known cheats and is still developed. That suits a competitive or private community whose players will install it anyway. For a public server you give up most of the players, and everyone who finds you with the plain game is turned away. You can switch later: change `PLUTAINER_GAME` and restart, on the same volume.
+
+Bans on `cod2x`: `rcon-cli status` lists the client numbers, `rcon-cli banClient <number>` bans one and `rcon-cli unbanAll` lifts them all. The bans are in `app/runtime/gamefiles/main/ban.txt`.
+
+**Players on versions 1.0 and 1.2.** `cod2` can also accept those, on an extra UDP port each. The seeded `dedicated.cfg` has the lines, commented out; publish the ports too. It adds few players: in our count, 22 were only reachable through 1.0 and 12 only through 1.2. They always get the ID `0`, so they cannot be banned by ID.
+
+What follows in the next section about config names, listing and IDs applies to CoD2 too.
+
+### Call of Duty and United Offensive (`cod1`, `coduo`)
+
+Activision's own Linux servers, version 1.5 and 1.51. That is what Steam sells, so players need no patch or add-on, and it is where most of the players are:
+
+| Version | Players we counted |
+| --- | --- |
+| CoD1 **1.5** | 81 to 124 |
+| CoD1 1.1 | 24 to 48 |
+| United Offensive **1.51** | 73 to 106 |
+| United Offensive 1.41 | 1 to 17 |
+
+CoD1 1.1 is not supported. It has its own client and community, but Steam players would have to downgrade to join.
+
+**Don't call your config `server.cfg`.** These engines read a file inside the game's paks before yours, and CoD1's `pak0.pk3` has a `server.cfg`. Plutainer seeds `dedicated.cfg` and refuses to start with a name that is taken.
+
+**The RCON password is called `rconPassword`** in CoD1 and United Offensive, not `rcon_password`. `PLUTAINER_RCON_PASSWORD` gets it right for you.
+
+**`cod1` runs with [vcodlib](https://github.com/strfejump/vcodlib-1.5)**, an add-on that closes a known hole in 1.5: anyone could download any file through the server, including a config with your RCON password. The fix is in its source; we have not attacked a server to prove it. Its protection against floods of fake players is experimental and off, with the line to turn it on in the seeded config.
+
+**United Offensive has no such add-on**, so its config ships with `sv_allowDownload "0"`. Leave it off unless you need custom maps. If you do turn it on, use an RCON password you use nowhere else.
+
+**Listing.** The server appears in the in-game list by itself, with no key or token. We saw all four games on Activision's list within 15 seconds of starting. `PLUTAINER_DEDICATED=1` keeps a server off it. Players need **Source** set to **Internet**.
+
+**Player IDs.** Players on your own network get the ID `0` on `cod1`, `coduo` and `cod2`, because the CD-key check is skipped for them. Players from outside should get a real one, but we have not confirmed that yet. Check `rcon-cli status` before you rely on banning by ID.
+
+**PunkBuster is off** and cannot be used; its servers are gone.
+
+**Mods** go in `app/mods/<name>/`, with `PLUTAINER_MOD=mods/<name>`. CoD1 and United Offensive need their game library inside the mod's folder, so Plutainer puts a copy there.
+
 ### CoD4x (Modern Warfare)
 
-Multiplayer only. This is the one family that does **not** run under Wine: upstream ships a native Linux server, and Plutainer runs it directly.
+Multiplayer only. It does **not** run under Wine: upstream ships a native Linux server, and Plutainer runs it directly.
 
 **A public server needs a masterserver token.** It isn't a Plutonium-style key — the server starts and plays without one — but without it CoD4x cannot register with the master:
 
@@ -314,6 +392,7 @@ On first start Plutainer copies a working config into `app/configs/`. Existing f
 | BOIII | [Dss0/t7-server-config](https://github.com/Dss0/t7-server-config) — the `zone/` configs. Its `t7x/` tree is another client's data directory and is not shipped |
 | IW4x | [iw4x/iw4-server-configs](https://github.com/iw4x/iw4-server-configs) |
 | CoD4x | Maintained in this repo, adapted from [matracey/docker-cod4](https://github.com/matracey/docker-cod4) |
+| CoD1, United Offensive, CoD2, CoD2x | Written for this repo from the settings in the games' own files |
 | Nebula | Maintained in this repo from the defaults in Nebula's [headless-server guide](https://github.com/NebulaModTeam/nebula/wiki/Setup-Headless-Server) |
 
 These are vendored into the repository under `seed-configs/`, not downloaded at build time, so a build can't break because someone renamed a repo — which happens. Each game's `seed-configs/<game>/SOURCE` records the exact upstream commit.

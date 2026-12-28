@@ -1,0 +1,7 @@
+maintained-in-repo: yes
+refreshed-by:       nothing: edit uo/dedicated.cfg directly and commit
+
+Written for Plutainer; tools/refresh-seeds.sh does not touch it. The setting
+names and map list were read from the game's own files, and the server was run
+with it. The file must not be called server.cfg: Call of Duty's pak0.pk3
+contains one, and the engine reads that instead.

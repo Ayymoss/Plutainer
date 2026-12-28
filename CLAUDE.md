@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Plutainer is a Docker image for running Plutonium, IW4x, Ezz BOIII and CoD4x dedicated game servers (Call of Duty titles: T4/WaW, T5/BO1, T6/BO2, IW5/MW3, IW4x/MW2, BOIII/BO3, CoD4x/CoD4), native SteamCMD servers, and Dyson Sphere Program through the Nebula multiplayer mod. It uses Wine on Arch Linux for Windows game binaries and native Linux executables where upstream supplies them, configured through environment variables. CoD4x is amd64-only because its native server binary is 32-bit x86.
+Plutainer is a Docker image for running Plutonium, IW4x, Ezz BOIII, CoD4x and the original CoD1, United Offensive and CoD2 dedicated game servers (Call of Duty titles: T4/WaW, T5/BO1, T6/BO2, IW5/MW3, IW4x/MW2, BOIII/BO3, CoD4x/CoD4, CoD1, CoDUO, CoD2), native SteamCMD servers, and Dyson Sphere Program through the Nebula multiplayer mod. It uses Wine on Arch Linux for Windows game binaries and native Linux executables where upstream supplies them, configured through environment variables. CoD4x, CoD1, UO and CoD2 are amd64-only because their native server binaries are 32-bit x86.
 
 ## Documentation layout
 
@@ -108,7 +108,7 @@ Each family owns one entry script and one library. Table-driven families resolve
 
    So a sidecar admin tool completes the RCON handshake (`rcon <pw> version`, `sv_running` both answer) and then fails on repeated unanswered `getinfo`, aborting startup. The sender's address is this container's *bridge gateway*, which Docker assigns at run time, so it cannot be baked into a config file — `resolve_rcon_whitelist_args` detects it and appends `+rconWhitelistAdd`. T4 and IW5 answer queries regardless and are deliberately skipped, since adding an entry would newly restrict their RCON for no gain; iw4x and boiii have no such command.
 
-2. **`games/codentry.sh`** — Entry script for the whole `cod` family. **One script serves all ten games**; per-game facts live in the table in `lib/cod.sh` and per-engine steps are hooks it defines, resolved most-specific-first as `cod_<hook>_<game>` → `cod_<hook>_<base game>` → `cod_<hook>_<engine>`. Adding a game is a table row plus whatever hooks genuinely differ. If a game ever needs a `case` block in the entry script, the abstraction has slipped.
+2. **`games/codentry.sh`** — Entry script for the whole `cod` family. **One script serves every game in the family**; per-game facts live in the table in `lib/cod.sh` and per-engine steps are hooks it defines, resolved most-specific-first as `cod_<hook>_<game>` → `cod_<hook>_<base game>` → `cod_<hook>_<engine>`. Adding a game is a table row plus whatever hooks genuinely differ. If a game ever needs a `case` block in the entry script, the abstraction has slipped.
 
    The step order is load-bearing and was arrived at the hard way: **preflight** (environment-only checks: the config name, the `preflight` hook such as Plutonium's server key, and `cod_check_gamefiles` against the table's `COD_REQUIRED_PATHS`, so a mistake is reported before a ~500 MB download) → **stage** (mirror the read-only game files, because the engine writes next to them) → **update** (fetch server binaries) → **auto-lift** (a real cfg the user left at the engine path is the strongest signal of intent, so it moves into `configs/` *before* seeding, or the seed's `cp -n` would paper over it) → **seed** → **link** (fan `configs/*.cfg` out to the engine and mod dirs) → **validate** → **launch**.
 
@@ -173,7 +173,7 @@ Each family owns one entry script and one library. Table-driven families resolve
 
    **CoD4x.** CoD4x (Call of Duty 4) entrypoint. MP only. Same shape as the rest: mirrors `main/` and `zone/english/` from the read-only mount, stages the server binary and CoD4x assets, seeds configs, fans out config symlinks, validates, `launch_game ./cod4x18_dedrun`.
 
-   **The only family that does not use Wine.** Upstream publishes a native Linux dedicated server, `cod4x18_dedrun`, and it is a plain console app — no window, so no display either. The Windows build was tested and dies at `nodrv_CreateWindow` exactly as BOIII does without `-headless`, which would have meant reintroducing Xvfb. The native binary was the risk to check instead: it is a 32-bit x86 ELF, and 32-bit Linux socket code is what Docker's seccomp blocks via `socketcall(2)` — the very reason this image sits on an Arch pure-WoW64 base. Measured: it opens its UDP and TCP sockets fine. Cost is `lib32-glibc` + `lib32-gcc-libs` from multilib.
+   **It does not use Wine** (nor does the `activision` engine below). Upstream publishes a native Linux dedicated server, `cod4x18_dedrun`, and it is a plain console app — no window, so no display either. The Windows build was tested and dies at `nodrv_CreateWindow` exactly as BOIII does without `-headless`, which would have meant reintroducing Xvfb. The native binary was the risk to check instead: it is a 32-bit x86 ELF, and 32-bit Linux socket code is what Docker's seccomp blocks via `socketcall(2)` — the very reason this image sits on an Arch pure-WoW64 base. Measured: it opens its UDP and TCP sockets fine. Cost is `lib32-glibc` + `lib32-gcc-libs` from multilib.
 
    **Therefore CoD4x is amd64-only** — a 32-bit x86 ELF cannot run on arm64 at all. The entrypoint checks for the binary and `hold_indefinitely`s with an explanation, the same capability-check (not arch-check) pattern the iw4x hook uses.
 
@@ -186,6 +186,21 @@ Each family owns one entry script and one library. Table-driven families resolve
    **`sv_maxclients` is read out of the config and passed on the command line.** It is `CVAR_INIT` in CoD4x, so by the time the config runs it only logs `sv_maxclients is write protected.` and stays at 16, whatever the seed's 24 says. It goes ahead of `PLUTAINER_EXTRA_ARGS`, and the last one wins. Measured with the seed's 4 private slots, which `getinfo` leaves out: 12 before, 20 with the seed's 24, 36 with 40 in the extra args, 12 with the line deleted.
 
    Without `PLUTAINER_COD4X_AUTH_TOKEN` the launch passes `sv_authorizemode -1`; the server runs and is fully playable, just unlisted on the master.
+
+   **CoD1, UO, CoD2, CoD2x (engine `activision`).** Activision's final Linux servers (1.5b, 1.51b, 1.3), native 32-bit, one shared `cod_*_activision` hook set; only `cod_update_cod2x` differs. They never update, so they run from the image (`activision/`, filled by a Dockerfile stage that checksums the *files*, since the archives are only on community mirrors). `libstdc++.so.5` (GCC 3) comes from Debian; Arch dropped it. Library path and `LD_PRELOAD` go through `env` in the launch command so 64-bit programs never see them.
+
+   What was measured, and is easy to undo by accident:
+   - **`cod2` is zk_libcod, not CoD2x, and is the recommended tag.** A CoD2x server rejects any client without CoD2x (`src/shared/server.cpp`) although its `getinfo` says protocol 118; a stock Steam client got the refusal. zk_libcod admits both, tested with real clients. Sampled hourly over ten hours: 262 to 401 moving players on 1.3 servers, 0 to 58 on CoD2x ones. CoD2x's pull is bans by hardware ID.
+   - **Paks beat loose files for `exec`.** CoD1's `pak0.pk3` has a `server.cfg`, CoD2's `iw_00.iwd` has `server_tdm.cfg` and friends, and the user's file of that name is silently ignored (measured on CoD1, CoD2, CoD2x). Hence `dedicated.cfg` everywhere and `cod_validate_activision`.
+   - **CoD1 and UO read `rconPassword`, not `rcon_password`** (`COD_RCON_CVAR` in the table). The first rig set both and hid it.
+   - **`game.mp.i386.so` must be a real copy in `main/`.** vcodlib finds it by path in `/proc/self/maps`, which shows a symlink's target; linked, the server died with signal 11 on the first map. **With `fs_game` set it is loaded from the mod folder only**, so a copy goes there too, or the server stops with `failed dlopen() completely`.
+   - **Only `.pk3`/`.iwd` are linked from the mount**, and never `iw_CoD2x*.iwd`: on a stock server it would enter the pure list and lock out stock clients. `cod2` also deletes the one a `cod2x` run left in the volume.
+   - Steam ships CoD1 with `Main/`; the server wants `main/`. `COD_PATHS_NOCASE` and `cod_find_nocase` cover that.
+   - CoD2x states no licence, so it is fetched on first start (pinned, checksummed) rather than shipped. It then updates itself in the volume, `sv_update 0` stops that.
+   - vcodlib is pinned to `test-bin09`: `test-bin10` needs a 32-bit `libcurl.so.4`.
+   - LAN players get GUID 0 on `cod1`, `coduo` and `cod2`. Real GUIDs for internet players are **unverified**.
+   - `sv_masterN` does not exist in the stock CoD1, UO and CoD2 binaries, whatever cod.pm's guide says: they report to Activision only. That works: all four games were listed within 15 s.
+   - Slimmed paks (`tools/slim-paks.py`) keep every central-directory name, CRC and size and empty the media bodies. Pak checksums are computed from those CRCs, so they are identical, and real clients joined under `sv_pure 1`.
 
 3. **`games/steamentry.sh`** — SteamCMD family entrypoint. **One script serves every game in the family**; per-game differences live in a table plus optional hooks in `lib/steam.sh`, so adding a game is a table row, not a new entry script. If a game ever needs a `case` block here, the abstraction has slipped.
 
@@ -350,8 +365,8 @@ Only paths measured to load through a link are listed, and only where no updater
 
 For Plutonium, `BASE_GAME` is derived by stripping the last two chars from `PLUTAINER_GAME` (e.g., `t6zm` → `t6`). This drives:
 
-- **Default ports**: iw4x→28960, iw5→27016, t4/t5→28960, t6→4976, boiii→27017. SteamCMD games carry their port in the family table instead (7dtd→26900, hl2dm→27015, sandstorm→27102 with query port 27131), so `resolve_default_port` delegates rather than listing them.
-- **Engine config dirs** (where the game reads `+exec`'d cfg files): t4 → `runtime/gamefiles/main/`, iw5 → `runtime/gamefiles/admin/`, iw4x → `runtime/gamefiles/userraw/`, boiii → `runtime/gamefiles/zone/`, others → `runtime/plutonium/storage/<base_game>/`.
+- **Default ports**: iw4x, cod1, coduo, cod2, cod2x→28960, iw5→27016, t4/t5→28960, t6→4976, boiii→27017. SteamCMD games carry their port in the family table instead (7dtd→26900, hl2dm→27015, sandstorm→27102 with query port 27131), so `resolve_default_port` delegates rather than listing them.
+- **Engine config dirs** (where the game reads `+exec`'d cfg files): t4 → `runtime/gamefiles/main/`, iw5 → `runtime/gamefiles/admin/`, iw4x → `runtime/gamefiles/userraw/`, boiii → `runtime/gamefiles/zone/`, cod1/cod2/cod2x → `runtime/gamefiles/main/`, coduo → `runtime/gamefiles/uo/`, others → `runtime/plutonium/storage/<base_game>/`.
 - **Command args**: iw5 uses `+set sv_config` and `+start_map_rotate`; others use `+exec` and `+map_rotate`, except boiii, whose lobby script loads the first map. The map-rotate arg is opt-out family-wide via `PLUTAINER_MAP_ROTATE=false`.
 - **Game-file symlinks** differ per base game (see the `cod_stage_*` hooks in `lib/cod.sh`).
 

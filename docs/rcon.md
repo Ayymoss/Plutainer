@@ -7,6 +7,8 @@ Sending commands to a running server.
 | Game | Protocol | Port | Password comes from |
 | --- | --- | --- | --- |
 | Plutonium, IW4x, BOIII, CoD4x | Quake3 RCON (UDP) | game port | `rcon_password` in your cfg |
+| CoD2 (`cod2`, `cod2x`) | Quake3 RCON (UDP) | game port | `rcon_password` in your cfg |
+| CoD1, United Offensive | Quake3 RCON (UDP) | game port | **`rconPassword`** in your cfg |
 | Half-Life 2: Deathmatch, Counter-Strike 2, Left 4 Dead 2 | Source RCON (TCP) | game port | `rcon_password` in your cfg |
 | 7 Days to Die | Telnet console (TCP) | `TelnetPort`, default 8081 | `TelnetPassword` in `serverconfig.xml` |
 | Insurgency: Sandstorm | Source RCON (TCP) | `ListenPort` in `[Rcon]`, default 27015 | `Password` in `Game.ini`'s `[Rcon]` section |
@@ -32,6 +34,10 @@ or edit `app/configs/<your>.cfg` directly and restart.
 `PLUTAINER_RCON_PASSWORD` is opt-in and never destructive: leave it unset (or empty, which is what an unfilled compose variable looks like) and your config is untouched, so a password you set by hand is never wiped. When set, it rewrites the value on the existing `rcon_password` line — keeping any trailing `//` comment — or appends one if there isn't a line.
 
 The healthcheck does **not** need any of this; it uses an unauthenticated status query.
+
+> **CoD1 and United Offensive call it `rconPassword`.** A `rcon_password` line, as in every later game, does
+> nothing there and the server says `No rconpassword set on the server`. `PLUTAINER_RCON_PASSWORD` writes the
+> right one for each game.
 
 > **CoD4x rejects passwords shorter than 8 characters.** It answers
 > `No rconpassword set on server or password is shorter than 8 characters`
@@ -76,7 +82,7 @@ From outside the container it depends on the game:
 
 | Game | Off-container RCON |
 | --- | --- |
-| T4, IW5, IW4x, BOIII, CoD4x | allowed once a password is set |
+| T4, IW5, IW4x, BOIII, CoD4x, CoD1, United Offensive, CoD2 | allowed once a password is set |
 | **T5, T6** | only from whitelisted addresses |
 
 For T5/T6 Plutainer automatically whitelists the container's Docker gateway at startup, which is the address a sidecar admin tool appears to come from. If your admin tool is on **another machine**, add it:
@@ -91,5 +97,7 @@ Only single addresses are accepted — a CIDR range like `172.16.0.0/12` is reje
 The full explanation, including why this bites IW4MAdmin specifically, is in [IW4MAdmin](iw4madmin.md#the-whitelist-rule-that-catches-everyone).
 
 ## Rate limiting
+
+CoD1 1.5 drops commands that arrive too close together: with 0.2 seconds between them it answered 2 of 8, with 0.8 seconds all 8. `rcon-cli` already leaves a second between commands; do the same in scripts of your own.
 
 T5 and T6 configs ship `rcon_rate_limit "500"` (milliseconds, per IP). If you use IW4MAdmin's Game Interface and see dropped commands, lowering it to `100` is the usual fix — upstream's own comment says so.

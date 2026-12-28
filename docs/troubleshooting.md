@@ -23,7 +23,7 @@ Valid names per game are in [Games](games.md#at-a-glance). If you expected Pluta
 
 ### `PLUTO_SERVER_KEY is not set`
 
-T4, T5, T6 and IW5 need a key from <https://platform.plutonium.pw/serverkeys>. IW4x, BOIII and CoD4x don't.
+T4, T5, T6 and IW5 need a key from <https://platform.plutonium.pw/serverkeys>. IW4x, BOIII, CoD4x, CoD1, United Offensive and CoD2 don't.
 
 ### `mkdir: cannot create directory … Permission denied`
 
@@ -45,7 +45,7 @@ v3 upgraded the volume, and you then started a v2 build older than `:v2-final`. 
 
 ### First start is taking forever
 
-Expected. IW4x downloads 1–2 GB, Plutonium ~500 MB, BOIII a few MB, CoD4x nothing. `docker logs -f` shows progress. The healthcheck won't judge for five minutes.
+Expected. IW4x downloads 1–2 GB, Plutonium ~500 MB, BOIII and CoD2x a few MB, CoD4x, CoD1, United Offensive and CoD2 nothing. `docker logs -f` shows progress. The healthcheck won't judge for five minutes.
 
 ### IW4x's first start uses every core and all the memory, with many `Unlinker.exe` processes
 
@@ -92,7 +92,17 @@ Older CoD4x volumes shipped `my_connect_password` from upstream. Seeds never ove
 ### The server doesn't appear in the server list
 
 - **CoD4x**: `Server needs to provide a valid token in cvar sv_authtoken` — you have no masterserver token, so the server never registers and will not show up in the browser at all. Players can still connect directly by address. Get a 32-character token from <http://cod4master.cod4x.ovh> and set `PLUTAINER_COD4X_AUTH_TOKEN`.
+- **CoD1, United Offensive, CoD2**: players must set **Source** to **Internet** in the server browser and then refresh; an empty list usually means it is still on another source. Activision's list still works and a server shows up there within seconds, unless `PLUTAINER_DEDICATED` is `1`. In the CoD2 filters, turn modded servers on, since most are.
 - **Plutonium**: `Could not send heartbeat to nix! … 401` means the key was rejected. Playable locally, not listed.
+
+### Players are refused by a CoD2 server
+
+- **"Different version", with a link to CoD2x**: the server is `cod2x`, which only takes players who have CoD2x. Use `cod2` for everyone else; it takes both.
+- **An "unpure" or checksum message**: the server's files differ from the player's. Mount files from an up-to-date Steam install, and don't leave out or edit any `.iwd` or `.pk3`. `docker logs` warns when the newest one is missing.
+
+### My CoD1 `server.cfg` is ignored
+
+CoD1 has a `server.cfg` inside its own `pak0.pk3` and reads that instead, which gives you a server called `CoDHost`. Plutainer refuses to start with that name. Call yours `dedicated.cfg`, the default. CoD2 does the same with `server_tdm.cfg`, `server_dm.cfg`, `server_sd.cfg`, `server_hq.cfg` and `server_ctf.cfg`.
 
 ### `steam_api.so not found` (CoD4x), or every player has the id 0
 

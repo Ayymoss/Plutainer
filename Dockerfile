@@ -14,6 +14,54 @@ RUN apk add --no-cache wget \
     && test -s /out/steam_api64.dll \
     && test -s /out/LICENSE
 
+# Call of Duty, United Offensive and Call of Duty 2: Activision's final Linux
+# servers (native 32-bit x86, no Wine), the GCC 3 C++ library they are linked
+# against, which Arch no longer packages, and the two add-ons that keep them
+# presentable on today's internet: vcodlib for CoD1 1.5 and zk_libcod for CoD2.
+#
+# A stage of its own so an edit elsewhere never re-fetches from these hosts.
+# The server archives are only mirrored by community sites, so each has a
+# fallback and the checksum is on the file that ships, not on the archive.
+# Both copies of each were compared and are byte-identical.
+#
+# CoD2x is not here on purpose: its repository states no licence, so the image
+# does not redistribute it. cod_update_cod2x fetches it on first start.
+FROM alpine:3.22 AS activision-servers
+ARG VCODLIB_REF=test-bin09
+ARG ZK_LIBCOD_REF=v16.0
+RUN apk add --no-cache curl tar bzip2 xz dpkg \
+    && mkdir -p /out/lib /out/cod1 /out/coduo /out/cod2 /tmp/w && cd /tmp/w \
+    && get() { o="$1"; shift; for u in "$@"; do \
+         curl -fsSL --retry 3 --connect-timeout 15 -o "$o" "$u" && return 0; \
+         echo "failed: $u" >&2; done; return 1; } \
+    && get cod1.tar  https://de.dvotx.org/dump/cod1/cod-lnxded-bins-1.5b.tar.bz2 \
+                     https://linuxgsm.download/CallOfDuty/cod-1.5b-linux-i386-linuxgsm-20261102.tar.xz \
+    && get coduo.tar https://de.dvotx.org/dump/cod1/coduo-lnxded-1.51b-bins.tar.bz2 \
+                     https://linuxgsm.download/CallOfDutyUnitedOffensive/coduo-1.51b-linux-i386-linuxgsm-20261102.tar.xz \
+    && mkdir c1 cu && tar -xf cod1.tar -C c1 && tar -xf coduo.tar -C cu \
+    && find c1 -name cod_lnxded -exec cp {} /out/cod1/ \; \
+    && find c1 -name game.mp.i386.so -exec cp {} /out/cod1/ \; \
+    && find cu -name coduo_lnxded -exec cp {} /out/coduo/ \; \
+    && find cu -name game.mp.uo.i386.so -exec cp {} /out/coduo/ \; \
+    && get /out/cod2/cod2_lnxded "https://raw.githubusercontent.com/ibuddieat/zk_libcod/${ZK_LIBCOD_REF}/cod2_lnxded" \
+    && get /out/cod2/libcod2.so "https://github.com/ibuddieat/zk_libcod/releases/download/${ZK_LIBCOD_REF}/libcod2_debian_no_mysql_nospeex.so" \
+    && get /out/cod1/vcodlib.so "https://github.com/strfejump/vcodlib-1.5/releases/download/${VCODLIB_REF}/vcodlib.so" \
+    && get std5.deb https://deb.debian.org/debian/pool/main/g/gcc-3.3/libstdc++5_3.3.6-34_i386.deb \
+                    https://snapshot.debian.org/archive/debian/20260101T000000Z/pool/main/g/gcc-3.3/libstdc++5_3.3.6-34_i386.deb \
+    && dpkg-deb -x std5.deb std5 \
+    && cp std5/usr/lib/i386-linux-gnu/libstdc++.so.5.0.7 /out/lib/libstdc++.so.5 \
+    && cd /out && printf '%s\n' \
+      '3263112b262fa63066f03fc3a864a3c20fcf83ef0c88874496cbe7c6ef57497a  cod1/cod_lnxded' \
+      '5f55bc014cded4680693154f542be37294bf2506c78b021b46bf26a1f7f840e8  cod1/game.mp.i386.so' \
+      '31e8a92805f92e9451b27de058139255a0e7953426027ce7c5f46adcfdc73bb4  cod1/vcodlib.so' \
+      '24b0d8269a1ae97e9fe29cd338288e18d804678bdc184a43990a29dad77961f1  coduo/coduo_lnxded' \
+      '4d2391c10e234559ace294fb69d96741cad522653c361f13f626f4dc1891acb7  coduo/game.mp.uo.i386.so' \
+      '05e774a3ee9fb487d4ec8a3d7d8d8e667f8ae459653e3c9e60a1c55604d5a3a7  cod2/cod2_lnxded' \
+      '178683c24f11c3fe327c0070368a37817709f4a98ce66f8c66ba2212f5c21c7a  cod2/libcod2.so' \
+      'a57bed6895169e9b0bb82917fb043c52ecae03e2a37b0ac83d1874ae89503da4  lib/libstdc++.so.5' \
+      | sha256sum -c - \
+    && chmod 755 cod1/* coduo/* cod2/* lib/*
+
 # Arch base ships pure-WoW64 wine (since wine 10.8-2, June 2025), so 32-bit
 # Windows binaries run inside a 64-bit Wine process and use modern 64-bit Linux
 # socket syscalls instead of the i386 socketcall(2) multiplexer. Docker 29.4.2's
@@ -21,9 +69,9 @@ RUN apk add --no-cache wget \
 # Fail"), which broke Debian/WineHQ-based builds — this base avoids that path.
 FROM archlinux:base
 
-# multilib supplies lib32-glibc/lib32-gcc-libs, needed by CoD4x: upstream's
-# dedicated server is a native 32-bit x86 Linux ELF, the one family here that
-# does not run under Wine.
+# multilib supplies lib32-glibc/lib32-gcc-libs, needed by CoD4x and
+# the CoD1, United Offensive and CoD2 servers: all native 32-bit x86 Linux
+# ELFs, which do not run under Wine.
 RUN printf '[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
 
 RUN pacman -Syu --noconfirm \
@@ -123,6 +171,8 @@ RUN set -eux; \
     unzip -j cod4x-package.zip '*/steam_api.so' '*/steamclient.so' -d cod4x; \
     chmod 755 cod4x/steam_api.so cod4x/steamclient.so; \
     rm cod4x-package.zip
+
+COPY --from=activision-servers --chown=plutainer:plutainer /out/ activision/
 
 # Community config seeds for first-run scaffolding. Entrypoint copies these
 # into the bind mount on start with cp -n (never overwrites user files).
