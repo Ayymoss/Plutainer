@@ -318,9 +318,9 @@ CoD1 1.1 is not supported. It has its own client and community, but Steam player
 
 **United Offensive has no such add-on**, so its config ships with `sv_allowDownload "0"`. Leave it off unless you need custom maps. If you do turn it on, use an RCON password you use nowhere else.
 
-**Listing.** The server appears in the in-game list by itself, with no key or token. We saw all four games on Activision's list within 15 seconds of starting. `PLUTAINER_DEDICATED=1` keeps a server off it. Players need **Source** set to **Internet**.
+**Listing.** The server appears in the in-game list by itself, with no key or token. We saw all four games on Activision's list within 15 seconds of starting. `PLUTAINER_DEDICATED=1` keeps a server off it, except for `cod2x`, which has no setting for that: do not let its port be reached from the internet. Players need **Source** set to **Internet**.
 
-**Player IDs.** Players on your own network get the ID `0` on `cod1`, `coduo` and `cod2`, because the CD-key check is skipped for them. Players from outside should get a real one, but we have not confirmed that yet. Check `rcon-cli status` before you rely on banning by ID.
+**Player IDs.** Players on your own network get the ID `0` on `cod1`, `coduo` and `cod2`, because the CD-key check is skipped for them. Players from outside get a real one, which stays the same when they change their name. `set net_lanauthorize "1"` has the check done for everyone, but then people on your own network usually cannot join: Activision knows them by your public address, and the server asks about their private one.
 
 **PunkBuster is off** and cannot be used; its servers are gone.
 

@@ -1326,6 +1326,11 @@ cod_launch_activision() {
     cod2x) preload="$COD2X_LIB" ;;
   esac
 
+  # First, so that it finds what the add-on has changed.
+  local agent; agent="$(cod_plulocity_agent_path)"
+  [[ -n "${PLULOCITY_PROXY:-}" && -n "$agent" && -f "$PLUTAINER_RUNTIME_DIR/$agent" ]] \
+    && preload="$PLUTAINER_RUNTIME_DIR/$agent${preload:+ $preload}"
+
   # Through env, so that only the game sees the two variables: exported, every
   # 64-bit program in this script would complain about the 32-bit libraries.
   COD_LAUNCH_CMD=(env "LD_LIBRARY_PATH=$ACTIVISION_DIR/lib")
@@ -1342,6 +1347,13 @@ cod_launch_activision() {
     +set sv_punkbuster 0
   )
 
+  # CoD2 is always public, whatever `dedicated` says. The add-on can keep it out of the list; CoD2x cannot.
+  if [[ "${PLUTAINER_DEDICATED:-2}" == 1 ]]; then
+    case "$GAME_NAME" in
+      cod2)  COD_LAUNCH_CMD+=(+set sv_noMaster 1) ;;
+      cod2x) echo "[WARN] PLUTAINER_DEDICATED=1 has no effect with CoD2x: this server will be in the public list." >&2 ;;
+    esac
+  fi
   [[ "$GAME_NAME" == cod2x ]] && ! plutainer_flag PLUTAINER_AUTO_UPDATE && COD_LAUNCH_CMD+=(+set sv_update 0)
   [[ -n "${PLUTAINER_MOD:-}" ]] && COD_LAUNCH_CMD+=(+set fs_game "$PLUTAINER_MOD")
   COD_LAUNCH_CMD+=(+exec "$CONFIG_FILE")
@@ -1373,6 +1385,7 @@ cod_plulocity_agent_path() {
     ezz)       echo "gamefiles/boiii/plugins/plulocity-agent.dll" ;;
     cod4x)     echo "gamefiles/plugins/plulocity-agent.so" ;;
     iw4x)      echo "gamefiles/powrprof.dll" ;;
+    activision) echo "gamefiles/plulocity-agent.so" ;;
   esac
 }
 

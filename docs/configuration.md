@@ -50,7 +50,7 @@ These only apply to one engine family.
 | `IW4X_NET_LOG_IP` | `IP:port` for remote netlogging (`g_log_add`) | IW4x |
 | `PLUTAINER_COD4X_AUTH_TOKEN` | Masterserver token, 32 characters, from <http://cod4master.cod4x.ovh>. Without one the server runs but is never listed in the server browser | CoD4x |
 | `PLUTAINER_COD4X_AUTHORIZE_MODE` | `sv_authorizemode` used when no token is set (default `-1`) | CoD4x |
-| `PLUTAINER_DEDICATED` | `dedicated` value: `2` public, `1` LAN, which keeps the server out of the server list (default `2`) | CoD4x, CoD1, United Offensive, CoD2 |
+| `PLUTAINER_DEDICATED` | `dedicated` value: `2` public, `1` LAN, which keeps the server out of the server list, except with CoD2x (default `2`) | CoD4x, CoD1, United Offensive, CoD2 |
 | `PLUTAINER_RCON_WHITELIST` | Extra addresses allowed to send RCON, comma separated. See [IW4MAdmin](iw4madmin.md) | T5, T6 |
 | `PLUTAINER_RCON_WHITELIST_GATEWAY` | `false` stops auto-whitelisting the Docker gateway (default `true`) | T5, T6 |
 | `PLULOCITY_PROXY` | The line that your [Plulocity](plulocity.md) proxy shows for its servers, which is a secret. Has the server take its agent from that proxy. Unset, nothing of it is installed | Call of Duty |
