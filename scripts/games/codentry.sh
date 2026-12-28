@@ -83,7 +83,7 @@ echo "[INFO] Linking game files..."
 plutainer_hook cod stage "${COD_HOOKS[@]}"
 
 # --- Plulocity agent, part one ----------------------------------------------
-# With PLULOCITY_SECRET set, this gets it from the proxy.
+# With PLULOCITY_PROXY set, this gets it from the proxy.
 cod_receive_plulocity_agent
 
 # --- Server binaries --------------------------------------------------------
@@ -91,7 +91,7 @@ plutainer_hook cod update "${COD_HOOKS[@]}"
 
 # --- Plulocity agent, part two ----------------------------------------------
 # After the update, which may bring the directory it goes in. Only with
-# PLULOCITY_SECRET set; without it, this removes one installed earlier.
+# PLULOCITY_PROXY set; without it, this removes one installed earlier.
 cod_sync_plulocity_agent
 cod_enable_plulocity_agent
 

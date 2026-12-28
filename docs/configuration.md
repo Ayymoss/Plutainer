@@ -53,9 +53,9 @@ These only apply to one engine family.
 | `PLUTAINER_DEDICATED` | `dedicated` value: `2` public, `1` LAN, which keeps the server out of the server list (default `2`) | CoD4x, CoD1, United Offensive, CoD2 |
 | `PLUTAINER_RCON_WHITELIST` | Extra addresses allowed to send RCON, comma separated. See [IW4MAdmin](iw4madmin.md) | T5, T6 |
 | `PLUTAINER_RCON_WHITELIST_GATEWAY` | `false` stops auto-whitelisting the Docker gateway (default `true`) | T5, T6 |
-| `PLULOCITY_SECRET` | Gets the agent of the [Plulocity](plulocity.md) proxy from there and installs it. Unset, nothing of it is installed | Call of Duty |
-| `PLULOCITY_AGENT_PORT` | TCP port the agent listens on, for the proxy only. Needed with `PLULOCITY_SECRET` | Call of Duty |
-| `PLULOCITY_SERVER_NUMBER` | `0` to `15`, different for each server of a network. Needed with `PLULOCITY_SECRET` | Call of Duty |
+| `PLULOCITY_PROXY` | The line that your [Plulocity](plulocity.md) proxy shows for its servers, which is a secret. Has the server take its agent from that proxy. Unset, nothing of it is installed | Call of Duty |
+| `PLULOCITY_AGENT_PORT` | TCP port the agent listens on, for the proxy only. Needed with `PLULOCITY_PROXY` | Call of Duty |
+| `PLULOCITY_SERVER_NUMBER` | `0` to `15`, different for each server of a network. Needed with `PLULOCITY_PROXY` | Call of Duty |
 | `PLUTAINER_STEAM_BETA` | Steam branch to install instead of the default, e.g. `latest_experimental` | SteamCMD games |
 | `PLUTAINER_STEAM_BETA_PASSWORD` | Password for a private Steam branch | SteamCMD games |
 | `PLUTAINER_STEAM_VALIDATE` | `true` adds `validate` to the SteamCMD update, re-checking every file. Slow; use after a corrupted install | SteamCMD games |

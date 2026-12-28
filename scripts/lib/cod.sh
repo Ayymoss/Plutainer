@@ -1125,7 +1125,7 @@ cod_launch_cod4x() {
   COD_LAUNCH_CMD+=(+exec "$CONFIG_FILE")
 
   # CoD4x loads only the plugins it is told to. Skipped if the cfg already does.
-  if [[ -n "${PLULOCITY_SECRET:-}" ]] \
+  if [[ -n "${PLULOCITY_PROXY:-}" ]] \
       && ! grep -qiE '^[[:space:]]*loadPlugin[[:space:]]+"?plulocity-agent' "$CONFIG_SOT_DIR/$CONFIG_FILE" 2>/dev/null; then
     COD_LAUNCH_CMD+=(+loadPlugin plulocity-agent)
   fi
@@ -1355,7 +1355,7 @@ cod_launch_activision() {
 # servers into one network. Each server behind it runs an agent, a library the
 # game loads. The proxy has them, and hands this server the one for its game at
 # every start, so a new agent only takes an update of the proxy, not of this
-# image. Only a server with PLULOCITY_SECRET set asks for one: it is native code
+# image. Only a server with PLULOCITY_PROXY set asks for one: it is native code
 # inside the game, tied to exact game builds, so it must not be able to affect
 # anyone who does not use it.
 
@@ -1381,14 +1381,18 @@ cod_plulocity_agent_path() {
 # it takes: this server is only reachable through the proxy, and the game would
 # have to be started again to load an agent that came later.
 cod_receive_plulocity_agent() {
-  [[ -n "${PLULOCITY_SECRET:-}" ]] || return 0
+  if [[ -z "${PLULOCITY_PROXY:-}" ]]; then
+    [[ -z "${PLULOCITY_SECRET:-}" ]] \
+      || echo "[WARN] PLULOCITY_SECRET is no longer used. Set PLULOCITY_PROXY to the line that the proxy's command \"agents\" shows." >&2
+    return 0
+  fi
   # Waiting for one that does not exist would keep the server down forever.
   if [[ -z "$(cod_plulocity_agent_path)" ]]; then
     echo "[WARN] Plulocity has no agent for ${COD_LABEL}; the server runs without it." >&2
     return 0
   fi
   if [[ ! "${PLULOCITY_AGENT_PORT:-}" =~ ^[0-9]+$ ]]; then
-    echo "[WARN] PLULOCITY_SECRET is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
+    echo "[WARN] PLULOCITY_PROXY is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
     return 0
   fi
   cod_plulocity_agent_is_users && return 0
@@ -1423,7 +1427,7 @@ PLUTONIUM_MANIFEST_URL="https://cdn.plutoniummod.com/updater/prod/info.json"
 
 cod_plulocity_holds_update() {
   local builds="$PLULOCITY_AGENTS_DIR/BUILDS" file="games/${GAME_NAME}.exe" installed offered
-  [[ -n "${PLULOCITY_SECRET:-}" && -f "$builds" && -f "$PLUTAINER_PLUTONIUM_DIR/$file" ]] || return 1
+  [[ -n "${PLULOCITY_PROXY:-}" && -f "$builds" && -f "$PLUTAINER_PLUTONIUM_DIR/$file" ]] || return 1
   # With an agent of their own, the user knows better than this list.
   cod_plulocity_agent_is_users && return 1
 
@@ -1465,10 +1469,10 @@ cod_sync_plulocity_agent() {
   [[ -f "$dest" ]]   && present="$(sha256sum < "$dest" | cut -d' ' -f1)"
   [[ -f "$record" ]] && installed="$(< "$record")"
 
-  if [[ -z "${PLULOCITY_SECRET:-}" ]]; then
+  if [[ -z "${PLULOCITY_PROXY:-}" ]]; then
     if [[ -n "$present" && "$present" == "$installed" ]]; then
       rm -f "$dest" || { echo "[WARN] Could not remove the Plulocity agent, $dest." >&2; return 0; }
-      echo "[INFO] PLULOCITY_SECRET is not set; removed the Plulocity agent (runtime/$rel)."
+      echo "[INFO] PLULOCITY_PROXY is not set; removed the Plulocity agent (runtime/$rel)."
     fi
     rm -f "$record" || true
     rm -rf "$PLULOCITY_AGENTS_DIR" || true
@@ -1497,7 +1501,7 @@ cod_sync_plulocity_agent() {
 # What makes the game load it, for the two that do not look for plugins
 # themselves. Runs before the launch hook.
 cod_enable_plulocity_agent() {
-  [[ -n "${PLULOCITY_SECRET:-}" && "$COD_ENGINE" == iw4x ]] || return 0
+  [[ -n "${PLULOCITY_PROXY:-}" && "$COD_ENGINE" == iw4x ]] || return 0
   # Wine otherwise prefers its own library of that name.
   [[ "${WINEDLLOVERRIDES:-}" == *powrprof* ]] \
     || export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:+$WINEDLLOVERRIDES;}powrprof=n,b"
