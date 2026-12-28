@@ -74,6 +74,10 @@ Seed configs are a single `COPY seed-configs/`; the files are vendored (see belo
 
 The image carries none. Plulocity's proxy hands a server its agent at every start, so a new one needs no release here. **Only when `PLULOCITY_PROXY` is set**, `cod_receive_plulocity_agent` in `lib/cod.sh` runs `receive-agent.py`, which speaks the agents' protocol (TLS and Protobuf, `src/contract/link.proto` in Plulocity) with the proxy at `PLULOCITY_AGENT_PORT` until the game takes that port over, and keeps what it gets in `runtime/.plulocity`. That is before the update step, because the `BUILDS` that comes along decides whether a Plutonium update is held back. With an agent for this game from an earlier start it waits 15 seconds, otherwise for as long as it takes. After the update step `cod_sync_plulocity_agent` installs it, or removes it when that is not set. Keep it opt-in: it is native code tied to exact game builds. The checksum of what was installed is in `runtime/.plulocity-agent`; a file without that checksum is the user's and is never replaced or removed. Two games need more than the file: CoD4x gets `+loadPlugin` (its launch hook), IW4x a `WINEDLLOVERRIDES` entry.
 
+## IW4MAdmin's scripts
+
+The image carries none either. With `PLUTAINER_IW4MADMIN_SCRIPTS` set, `cod_sync_iw4madmin_scripts` runs `sync-iw4madmin-scripts.py` after the update step. It gets `GameFiles/install.json` of that version from IW4MAdmin's repository, which says what goes where for each game, and the scripts it names. So keep script names and places out of this repository. What was installed is in `runtime/iw4madmin-scripts.json` by checksum. Engines load scripts from several folders, and two copies of one stop the server, so any other copy the game could load is moved to `app/replaced-scripts/`, never deleted; if one cannot be moved, everything goes back and nothing is installed. `cod_default_script_mod` sets a `PLUTAINER_MOD` for CoD1, UO and CoD2 before the game's table is read, as they only start scripts from a mod.
+
 ## Architecture
 
 Everything runs as the `plutainer` user from `/home/plutainer/.plutainer`. All entry scripts run with `set -euo pipefail`.

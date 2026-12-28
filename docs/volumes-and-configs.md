@@ -23,6 +23,7 @@ app/
   logs/               ← stable hardlinks to the active *.log files
   scripts/            ← your GSC scripts (Plutonium, IW4x)
   usermaps/           ← Workshop maps (BOIII)
+  replaced-scripts/   ← scripts of yours that IW4MAdmin's took the place of, if any
   mods/               ← your mods (PLUTAINER_MOD=mods/<name>; 7 Days to Die)
   runtime/
     gamefiles/        ← symlinks into your read-only mount + writable game state

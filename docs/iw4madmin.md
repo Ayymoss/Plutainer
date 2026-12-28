@@ -114,6 +114,31 @@ Leave the loopback default when the management client runs on the host. For IW4M
 
 IW4MAdmin needs a pre-existing `IW4MAdminSettings.json` before its container will start — it won't generate one unattended.
 
+## Its game scripts
+
+IW4MAdmin has scripts for the games: the game interface, for commands such as `!god` and `!noclip`, and those that count zombie statistics. Plutainer can install them and keep them up to date:
+
+```yaml
+environment:
+  PLUTAINER_IW4MADMIN_SCRIPTS: "true"
+```
+
+At every start it gets them from [IW4MAdmin's repository](https://github.com/RaidMax/IW4M-Admin/tree/develop/GameFiles) and puts each where its game wants it.
+
+| Value | Which ones |
+| --- | --- |
+| `true` | Those of IW4MAdmin's latest release |
+| `develop`, or any branch, tag or commit | Those of that version. Take the one that your IW4MAdmin is from. Branches can change with every start |
+| Unset | None. Those that Plutainer installed earlier are removed |
+
+- **Versions from before 2027 have no list of what goes where**, so Plutainer leaves everything as it is and says so in the log.
+- **Scripts you installed yourself** would clash with them, and a server with two copies does not start. So Plutainer looks for them wherever the game loads scripts from, also in the wrong folder and by their former names. It moves them to `app/replaced-scripts/`, deletes nothing, and lists them in the log. If one cannot be moved, it installs nothing.
+- **Your changes to them** are not kept. Yours is moved there too, and the original comes back. To keep a changed script, leave this off.
+- **Other scripts of yours** are left alone.
+- **Without internet**, the ones from the last start stay.
+- **CoD1, United Offensive and CoD2** only start scripts from a mod. Without a `PLUTAINER_MOD`, the server gets one named `mods/iw4madmin`, with nothing in it that players have to download.
+- **With a `_callbacksetup` script of your own** on CoD4x, CoD1, United Offensive or CoD2, nothing is installed: that file also starts these scripts. Add the lines with `thread` from [theirs](https://github.com/RaidMax/IW4M-Admin/tree/develop/GameFiles/GameInterface) to yours, and install them by hand.
+
 ## The symlink trap: no events at all
 
 If IW4MAdmin connects, shows the server online and responds to RCON, but **never sees chat, joins, or in-game `!commands`**, this is almost certainly why.

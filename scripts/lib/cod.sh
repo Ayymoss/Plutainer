@@ -1578,3 +1578,34 @@ cod_append_map_rotate() {
   plutainer_flag PLUTAINER_MAP_ROTATE || return 0
   COD_LAUNCH_CMD+=("$1")
 }
+
+# --- IW4MAdmin's scripts --------------------------------------------------------
+#
+# The game interface and zombie statistics, straight from IW4MAdmin's repository.
+# The image has none, and knows neither their names nor where they go: that is in
+# GameFiles/install.json there, so they can change without a build of this image.
+
+# CoD1, UO and CoD2 start scripts from a mod only. This makes one up for servers
+# that have none. Before the game's table is read, which goes by PLUTAINER_MOD.
+cod_default_script_mod() {
+  cod_wants_iw4madmin_scripts && [[ -z "${PLUTAINER_MOD:-}" ]] || return 0
+  case "${PLUTAINER_GAME:-}" in
+    cod1|coduo|cod2|cod2x)
+      export PLUTAINER_MOD="mods/iw4madmin"
+      mkdir -p "$PLUTAINER_APP_DIR/$PLUTAINER_MOD" ;;
+  esac
+}
+
+cod_wants_iw4madmin_scripts() {
+  case "${PLUTAINER_IW4MADMIN_SCRIPTS:-}" in
+    ""|0|false|no|off) return 1 ;;
+  esac
+}
+
+# Never holds: without them the server still runs.
+cod_sync_iw4madmin_scripts() {
+  cod_wants_iw4madmin_scripts || [[ -f "$PLUTAINER_RUNTIME_DIR/iw4madmin-scripts.json" ]] || return 0
+  python3 "$PLUTAINER_ROOT/sync-iw4madmin-scripts.py" "$GAME_NAME" "${PLUTAINER_IW4MADMIN_SCRIPTS:-}" \
+    "$PLUTAINER_GAMEFILES_DIR" "$PLUTAINER_PLUTONIUM_DIR" "$PLUTAINER_RUNTIME_DIR" \
+    "$PLUTAINER_APP_DIR/replaced-scripts" "${PLUTAINER_MOD:-}" || true
+}

@@ -15,6 +15,7 @@
 #             builds of the game it works with
 #   update    fetch the server binaries (Plutonium updater, iw4x-launcher,
 #             boiii.exe, or CoD4x's staged binary)
+#   scripts   IW4MAdmin's game scripts, only if asked for
 #   auto-lift a real cfg the user left at the engine path is the strongest
 #             signal of intent, so it is moved into configs/ BEFORE seeding,
 #             or the seed's cp -n would paper over it
@@ -28,6 +29,7 @@ set -euo pipefail
 PLUTAINER_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$PLUTAINER_ROOT/lib/core.sh"
 
+cod_default_script_mod
 detect_game_type     || hold_indefinitely "detect_game_type failed."
 check_volume_version || hold_indefinitely "check_volume_version failed."
 
@@ -94,6 +96,12 @@ plutainer_hook cod update "${COD_HOOKS[@]}"
 # PLULOCITY_PROXY set; without it, this removes one installed earlier.
 cod_sync_plulocity_agent
 cod_enable_plulocity_agent
+
+# --- IW4MAdmin's scripts -----------------------------------------------------
+# After the update, which may bring the directories they go in. Only with
+# PLUTAINER_IW4MADMIN_SCRIPTS set; without it, this removes those installed
+# earlier.
+cod_sync_iw4madmin_scripts
 
 # --- Configs ----------------------------------------------------------------
 auto_lift_user_config

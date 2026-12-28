@@ -53,6 +53,7 @@ These only apply to one engine family.
 | `PLUTAINER_DEDICATED` | `dedicated` value: `2` public, `1` LAN, which keeps the server out of the server list, except with CoD2x (default `2`) | CoD4x, CoD1, United Offensive, CoD2 |
 | `PLUTAINER_RCON_WHITELIST` | Extra addresses allowed to send RCON, comma separated. See [IW4MAdmin](iw4madmin.md) | T5, T6 |
 | `PLUTAINER_RCON_WHITELIST_GATEWAY` | `false` stops auto-whitelisting the Docker gateway (default `true`) | T5, T6 |
+| `PLUTAINER_IW4MADMIN_SCRIPTS` | `true` installs [IW4MAdmin's game scripts](iw4madmin.md#its-game-scripts) and keeps them up to date. Or a branch, tag or commit of IW4MAdmin, to get them from there (default: none) | Call of Duty |
 | `PLULOCITY_PROXY` | The line that your [Plulocity](plulocity.md) proxy shows for its servers, which is a secret. Has the server take its agent from that proxy. Unset, nothing of it is installed | Call of Duty |
 | `PLULOCITY_AGENT_PORT` | TCP port the agent listens on, for the proxy only. Needed with `PLULOCITY_PROXY` | Call of Duty |
 | `PLULOCITY_SERVER_NUMBER` | `0` to `15`, different for each server of a network. Needed with `PLULOCITY_PROXY` | Call of Duty |
