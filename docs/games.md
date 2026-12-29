@@ -326,6 +326,8 @@ CoD1 1.1 is not supported. It has its own client and community, but Steam player
 
 **Mods** go in `app/mods/<name>/`, with `PLUTAINER_MOD=mods/<name>`. CoD1 and United Offensive need their game library inside the mod's folder, so Plutainer puts a copy there.
 
+**Mods that players download, in CoD1 and United Offensive,** cannot be in a folder below `mods/`: the game refuses such a file as an "unsafe name". Mods with nothing to download are fine there. For the others, the mod's folder has to be directly in the game's folder, `app/runtime/gamefiles/<name>/`, with `PLUTAINER_MOD=<name>`.
+
 ### CoD4x (Modern Warfare)
 
 Multiplayer only. It does **not** run under Wine: upstream ships a native Linux server, and Plutainer runs it directly.
