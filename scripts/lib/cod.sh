@@ -1508,8 +1508,8 @@ cod_offer_plulocity_restart() {
 # World at War fails about every fifth start under Wine without any. The exit
 # code does not help, as Plutonium's is 0 then too.
 plutainer_game_ended() {
+  [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0  # no agent from a proxy, so nothing below is set
   local early="${_PLUTAINER_STARTED_OVER:-0}" lasted=$(( SECONDS - PLULOCITY_STARTED ))
-  [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0
   if [[ -f "$PLULOCITY_RESTART" ]]; then
     echo "[INFO] Starting again for a newer Plulocity agent."
     plutainer_start_over
