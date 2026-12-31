@@ -64,7 +64,7 @@ run "a file from an earlier start"          "$as_ever"  "$proxy mkdir -p \"\$TMP
 run "a new agent, once"                     "*Trying it again (1 of 4)*sleep 5 | START OVER 1 \[77\]"  "$proxy $good"  'exit 3'
 run "a new agent, for the last time"        "*Going back to the last one*sleep 5 | START OVER 0 \[77\]"  "$proxy $good _PLUTAINER_STARTED_OVER=3"  'exit 3'
 run "World at War gets more tries"          "*Trying it again (4 of 8)*"  "$proxy $good BASE_GAME=t4 _PLUTAINER_STARTED_OVER=3"  'exit 3'
-soon="PLULOCITY_PROVEN_AFTER=1 PLULOCITY_HANGS_AFTER=20;"
+soon="PLULOCITY_PROVEN_AFTER=1 PLULOCITY_HANGS_AFTER=20; cod_plulocity_port_listens() { return 0; };"  # the agent is in, whatever else
 proven='await "${PLULOCITY_RESTART%/*}/proven"; exit 3'
 run "one that works, however soon it ends"  "$as_ever"  "$proxy $good PLULOCITY_PROVEN_AFTER=1"  "touch \"\$PLULOCITY_RESTART.runs\"; $proven"
 run "one that has yet to run, a while later"  "*Trying it again (1 of 4)*START OVER 1 \[77\]"  "$proxy $good PLULOCITY_PROVEN_AFTER=1 PLULOCITY_HANGS_AFTER=100000"  'sleep 1.5; exit 3'
@@ -106,14 +106,29 @@ run "the user's own, and nothing is asked"  "*using your own*$as_ever"  "$receiv
 broken='real_cod_is_whole_library "$PLUTAINER_RUNTIME_DIR/gamefiles/plulocity-agent.so" && echo WHOLE; cod_is_whole_library() { real_cod_is_whole_library "$@"; };'
 run "half a file in the agent's place"      "*is no library*Plulocity agent new: runtime/*$as_ever"  "$receive mkdir -p \"\$PLUTAINER_RUNTIME_DIR/gamefiles\"; head -c 5000 /bin/bash > \"\$PLUTAINER_RUNTIME_DIR/gamefiles/plulocity-agent.so\"; $broken $steps"  'exit 3'
 run "the user's own, and all of it"         "WHOLE*using your own*$as_ever"  "$receive mkdir -p \"\$PLUTAINER_RUNTIME_DIR/gamefiles\"; cat /bin/bash > \"\$PLUTAINER_RUNTIME_DIR/gamefiles/plulocity-agent.so\"; $broken $steps"  'exit 3'
-quick="cod_nap() { sleep 0.2; };"
-run "the game leaves the agent out"         "*has not loaded runtime/gamefiles/plulocity-agent.so*END THE REST*cannot work in it*$as_ever"  "$proxy $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
-run "the same, and there is a last one"     "*has not loaded*END THE REST*Going back to the last one*START OVER 0 \[77\]"  "$proxy $good $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
-run "the same, with the user's own"         "*has not loaded*END THE REST*$as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLUTAINER_RUNTIME_DIR/gamefiles\" own; $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
-run "the same, under another init"          "*has not loaded*$as_ever"  "$proxy cod_can_start_over() { false; }; $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
-run "a game that takes long to start"       "$as_ever"  "$proxy $quick"  'sleep 4; exit 3'
+# tables TCP TCP6: what the system tells about ports, each a port that something listens on, "no" for nothing, "-" for no such table, or "odd"
+tables='tables() { local n=tcp; mkdir -p "$WORK/net"; rm -f "$WORK"/net/*; for is in "$@"; do case "$is" in
+    -) ;; odd) echo "Permission denied" > "$WORK/net/$n";; no) echo "  sl  local_address" > "$WORK/net/$n";;
+    *) printf "  sl  local_address\n   0: 00000000:%04X 00000000:0000 0A\n" "$is" > "$WORK/net/$n";; esac; n=tcp6; done
+  eval "$(declare -f cod_plulocity_port_listens | sed "s#/proc/net/#$WORK/net/#g")"; };'
+quick="$tables hold_indefinitely() { echo \"HOLD \$1\"; exit 78; }; cod_nap() { sleep 0.2; }; echo 0 > \"\$WORK/health\";"
+left="*has not loaded runtime/gamefiles/plulocity-agent.so*"
+run "the game leaves the agent out"         "${left}END THE REST*HOLD*had not loaded runtime/*\[78\]"  "$proxy $quick tables no no"  'exec sleep 60'
+run "the same, without IPv6"                "${left}END THE REST*HOLD*\[78\]"  "$proxy $quick tables no -"  'exec sleep 60'
+run "the same, and there is a last one"     "${left}END THE REST*Going back to the last one*START OVER 0 \[77\]"  "$proxy $good $quick tables no no"  'exec sleep 60'
+run "nor does the last one help"            "${left}END THE REST*HOLD*\[78\]"  "$proxy $good $quick tables no no; cod_plulocity_sum \"\$PLULOCITY_AGENTS_DIR\" > \"\$PLULOCITY_FAILED_FILE\""  'exec sleep 60'
+run "the same, with the user's own"         "${left}END THE REST*HOLD*\[78\]"  "PLULOCITY_PROXY=a.b; agent \"\$PLUTAINER_RUNTIME_DIR/gamefiles\" own; $quick tables no no"  'exec sleep 60'
+if [[ -r /proc/net/tcp ]]; then  # Linux, where a process shows the environment that it was started with
+  run "the same, under another init"        "${left}HOLD*\[78\]"  "$proxy $quick tables no no; cod_can_start_over() { false; }"  'sleep 61 & echo $! > "$WORK/child"; wait'
+  ! kill -0 "$(cat "$WORK/child")" 2>/dev/null || { echo "FAIL what the game started is still there"; failed=1; }
+fi
+for is in "28970 no" "28970 -" "no 28970" "- 28970" "- -" "odd no" "no odd" "odd -"; do
+  run "a game that goes on, with ports $is" "$as_ever"  "$proxy $quick tables $is"  'sleep 4; exit 3'
+done
+run "one that runs, whatever the ports"     "$as_ever"  "$proxy $quick tables no no"  'touch "$PLULOCITY_RESTART.runs"; sleep 4; exit 3'
+run "a game that takes long to start"       "$as_ever"  "$proxy $quick tables no no; echo 1 > \"\$WORK/health\""  'sleep 4; exit 3'
 if [[ -r /proc/net/tcp ]]; then
-  run "an agent that listens"               "$as_ever"  "$proxy PLULOCITY_AGENT_PORT=28973; $quick echo 0 > \"\$WORK/health\""  'exec python3 -c "import socket,time; s = socket.create_server((\"\", 28973)); time.sleep(4)"'
+  run "an agent that listens"               "$as_ever"  "$proxy PLULOCITY_AGENT_PORT=28973; $quick"  'exec python3 -c "import socket,time; s = socket.create_server((\"\", 28973)); time.sleep(4)"'
 fi
 
 "$real" 1.5  # as long as the watcher sleeps at a time

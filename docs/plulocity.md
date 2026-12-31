@@ -65,7 +65,7 @@ The agents are open source and built by [Plulocity's pipeline](https://github.co
 
 **Can I use another version?** Put your file in the place above. Plutainer leaves a file alone that it did not install, says so in the log, and does not wait for the proxy. Delete yours to go back. A file that is not a whole library is replaced.
 
-**`has not loaded` in the log.** The game runs, but nothing listens on `PLULOCITY_AGENT_PORT` after a minute and a half, so it has left the agent's file out. Mostly that is a file for another game that somebody put there. The server stops, as anyone could join it past the proxy.
+**`has not loaded` in the log.** The game has answered for half a minute, but nothing listens on `PLULOCITY_AGENT_PORT`, so it has left the agent's file out. Mostly that is a file for another game that somebody put there. The game is ended, as anyone could join it past the proxy, and the container [holds](healthcheck.md) until you have deleted that file and restarted it. After a new agent from the proxy, the server goes back to the last one instead.
 
 **`still waiting for the proxy` in the log.** The proxy is not running, cannot reach `PLULOCITY_AGENT_PORT`, or has not got this server in its `network.json`. If it is another proxy than the one in `PLULOCITY_PROXY`, or its key has changed, the log says so. If the server is for another game than the network, the proxy's log does.
 

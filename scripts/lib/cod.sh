@@ -1500,9 +1500,12 @@ cod_can_start_over() {
 
 # What runs beside the game, if it belongs behind the proxy.
 cod_offer_plulocity_restart() {
-  unset PLULOCITY_RESTART PLULOCITY_LOOKOUT
+  unset PLULOCITY_RESTART PLULOCITY_WATCHER PLULOCITY_LOOKOUT PLULOCITY_LEFT_OUT
   [[ -n "${PLULOCITY_PROXY:-}" ]] || return 0
   cod_prepare_plulocity_restart
+  # Exists once the game turns out to have left the agent out. Its name is this start's own.
+  PLULOCITY_LEFT_OUT="$(mktemp -u "${TMPDIR:-/tmp}/plulocity-left-out.XXXXXXXXXX")"
+  export PLULOCITY_LEFT_OUT
   cod_look_for_plulocity_agent &
   PLULOCITY_LOOKOUT=$!
 }
@@ -1556,36 +1559,63 @@ cod_nap() {
   while (( SECONDS < until )); do sleep 1; done
 }
 
+# Whether anything listens on the agent's port: 0 if so, 1 if not, 2 if that cannot
+# be told. A computer without IPv6 has no tcp6, so what is not there is left out.
+cod_plulocity_port_listens() {
+  local table rc=0 tables=()
+  for table in /proc/net/tcp /proc/net/tcp6; do
+    [[ ! -e "$table" ]] || tables+=( "$table" )
+  done
+  (( ${#tables[@]} )) || return 2
+  # Each starts with a line of titles, or it is not what we take it for.
+  awk -v port="$(printf ':%04X' "$(( 10#$PLULOCITY_AGENT_PORT ))")" -v tables="${#tables[@]}" '
+    FNR == 1 { if ($1 == "sl") known++; next }
+    $4 == "0A" && substr($2, length($2) - 4) == port { found = 1 }
+    END { exit found ? 0 : known == tables ? 1 : 2 }' "${tables[@]}" 2>/dev/null || rc=$?
+  (( rc < 2 )) || rc=2
+  return "$rc"
+}
+
 # Runs beside the game, also with the user's own agent. Nothing tells if the game
 # leaves the file out, such as one for another game: then it just runs, open to
-# anyone. An agent listens for the proxy as soon as it is in, which is before
-# the first map or soon after. So a game that answers for a minute and a half,
-# while nobody listens there, has none.
+# anyone. An agent listens for the proxy as soon as it is in, about when the game
+# first answers at the latest. So a game that answers for half a minute, while
+# nobody listens there, has none. One that takes long to start answers nobody yet.
 cod_look_for_plulocity_agent() {
-  local without=0 port text
-  printf -v port ':%04X' "$(( 10#$PLULOCITY_AGENT_PORT ))"
-  while (( without < 9 )); do
-    cod_nap 10
-    ! awk -v port="$port" '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null || return 0
+  local without=0 rc
+  while (( without < 7 )); do
+    cod_nap 5
+    [[ -z "${PLULOCITY_RESTART:-}" || ! -e "$PLULOCITY_RESTART.runs" ]] || return 0
+    rc=0; cod_plulocity_port_listens || rc=$?
+    (( rc != 0 )) || return 0
     # Whatever the setting for it is, as this is not about the container's health.
-    if PLUTAINER_HEALTHCHECK=true "$PLUTAINER_ROOT/healthcheck.sh" >/dev/null 2>&1; then without=$(( without + 1 )); else without=0; fi
+    if (( rc == 1 )) && PLUTAINER_HEALTHCHECK=true "$PLUTAINER_ROOT/healthcheck.sh" >/dev/null 2>&1; then without=$(( without + 1 )); else without=0; fi
   done
-  text="the game runs, but has not loaded runtime/$(cod_plulocity_agent_path). If you put that file there, delete it to get the proxy's"
-  echo "[ERROR] The server stops, as anyone could join it past the proxy: ${text}." >&2
-  [[ -z "${PLULOCITY_RESTART:-}" ]] || printf '%s' "$text" > "$PLULOCITY_RESTART.refused" || true
+  echo "[ERROR] The game runs, but has not loaded runtime/$(cod_plulocity_agent_path). It is ended, as anyone could join it past the proxy." >&2
+  touch "$PLULOCITY_LEFT_OUT" || true
   cod_end_the_game
 }
 
-# With another init in front of ours, only what the script itself has started.
-# launch_game then ends the container, and that the rest.
+# Ends all that the game has started, and returns 1 if something is left. With
+# another init in front of ours that goes by a setting which only they have, as
+# there may be processes of others.
 cod_end_the_game() {
-  local stat pid script
+  local attempt left environ pid
   if cod_can_start_over; then plutainer_end_the_rest; return 0; fi
-  script="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$BASHPID/status")"
-  for stat in /proc/[0-9]*/status; do
-    pid="${stat#/proc/}"; pid="${pid%/status}"
-    [[ "$pid" == "$BASHPID" || "$(sed -n 's/^PPid:[[:space:]]*//p' "$stat" 2>/dev/null)" != "$script" ]] || kill -KILL "$pid" 2>/dev/null || true
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    left=""
+    for environ in /proc/[0-9]*/environ; do
+      pid="${environ#/proc/}"; pid="${pid%/environ}"
+      [[ "$pid" != "$BASHPID" && "$pid" != "$$" ]] && grep -qzxF "PLULOCITY_LEFT_OUT=$PLULOCITY_LEFT_OUT" "$environ" 2>/dev/null || continue
+      # One that has ended, and that nobody has asked for yet, is no longer anything.
+      ! grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null || continue
+      kill -KILL "$pid" 2>/dev/null || true
+      left=1
+    done
+    [[ -n "$left" ]] || return 0
+    sleep 0.2
   done
+  return 1
 }
 
 # Runs beside the game. Keeps an agent that works, and goes back from a new one
@@ -1619,6 +1649,23 @@ cod_watch_plulocity_agent() {
     && mv "$PLULOCITY_GOOD_DIR.new" "$PLULOCITY_GOOD_DIR"
 }
 
+# The same game would leave the same file out again, and be open for as long as it
+# takes to notice. So this does not end the container, or it might start over for
+# ever, but goes back to the last agent or holds.
+cod_game_left_agent_out() {
+  if [[ -n "${PLULOCITY_RESTART:-}" ]] && cod_plulocity_can_go_back \
+    && [[ "$(cat "$PLULOCITY_FAILED_FILE" 2>/dev/null)" != "$(cod_plulocity_sum "$PLULOCITY_AGENTS_DIR")" ]] \
+    && cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE"; then
+    echo "[WARN] Plulocity agent: that was a new one. Going back to the last one." >&2
+    sleep 5
+    plutainer_start_over
+  fi
+  # Then only the end of the container ends it all.
+  cod_end_the_game || { echo "[ERROR] Something of the game still runs, so the container ends." >&2; return 0; }
+  cod_hold_without_plulocity_agent "The game ran, but had not loaded runtime/$(cod_plulocity_agent_path).
+  If you put that file there, delete it to get the proxy's. If not, update the proxy."
+}
+
 # launch_game calls this when the game has ended. Nothing may differ for servers
 # without an agent from a proxy.
 #
@@ -1629,9 +1676,9 @@ cod_watch_plulocity_agent() {
 # without. The exit code does not help, as Plutonium's is 0 then too.
 plutainer_game_ended() {
   [[ -z "${PLULOCITY_LOOKOUT:-}" ]] || { kill "$PLULOCITY_LOOKOUT" && wait "$PLULOCITY_LOOKOUT"; } 2>/dev/null || true
+  [[ -z "${PLULOCITY_WATCHER:-}" ]] || { kill "$PLULOCITY_WATCHER" && wait "$PLULOCITY_WATCHER"; } 2>/dev/null || true
+  [[ ! -f "${PLULOCITY_LEFT_OUT:-}" ]] || cod_game_left_agent_out
   [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0
-  # First, or it takes the game for one that hangs.
-  { kill "$PLULOCITY_WATCHER" && wait "$PLULOCITY_WATCHER"; } 2>/dev/null || true
   local early="${_PLUTAINER_STARTED_OVER:-0}" lasted=$(( SECONDS - PLULOCITY_STARTED ))
   if [[ -f "$PLULOCITY_RESTART" ]]; then
     echo "[INFO] Starting again for a newer Plulocity agent."
