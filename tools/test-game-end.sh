@@ -16,10 +16,10 @@ mkdir "$WORK/bin"; real="$(command -v sleep)"
 cat > "$WORK/bin/sleep" <<SHIM
 #!/bin/bash
 echo \$\$ >> "$WORK/sleeps"
-case "\$1" in 30|5) echo "sleep \$1" >&2; exec "$real" 0.05;; 2) exec "$real" 0.05;; *) exec "$real" "\$1";; esac
+case "\$1" in 30|5) echo "sleep \$1" >&2; exec "$real" 0.05;; *) exec "$real" "\$1";; esac
 SHIM
 printf '#!/bin/bash\nexit "$(cat "%s/health")"\n' "$WORK" > "$WORK/healthcheck.sh"
-chmod +x "$WORK/bin/sleep" "$WORK/healthcheck.sh"; export PATH="$WORK/bin:$PATH" WORK
+chmod +x "$WORK/bin/sleep" "$WORK/healthcheck.sh"; export PATH="$WORK/bin:$PATH" WORK TMPDIR="$WORK/tmp"; mkdir "$TMPDIR"
 
 # run NAME EXPECTED SETUP GAME: EXPECTED is a pattern for what it prints and how it ends
 run() {
@@ -32,11 +32,13 @@ run() {
     PLULOCITY_GOOD_DIR="$PLULOCITY_AGENTS_DIR.good"; PLULOCITY_FAILED_FILE="$PLULOCITY_AGENTS_DIR.failed"; PLUTAINER_PLUTONIUM_DIR="$WORK/none"
     GAME_NAME=cod2 BASE_GAME=cod2 COD_ENGINE=activision COD_LABEL="Call of Duty 2"
     unset PLULOCITY_PROXY PLULOCITY_RESTART _PLUTAINER_STARTED_OVER
+    eval "real_$(declare -f cod_nap)"
+    cod_nap() { case "$1" in 5|30) sleep 0.2;; *) real_cod_nap "$1";; esac; }
     PLUTAINER_ROOT="$WORK"; echo 1 > "$WORK/health"
     plutainer_start_over() { echo "START OVER ${1:-0}"; exit 77; }
     plutainer_end_the_rest() { echo "END THE REST"; kill -KILL "$(cat "$WORK/game")"; }
     cod_can_start_over() { true; }
-    agent() { mkdir -p "$1"; echo "$2 ${3-.runs}" > "$1/plulocity-agent.so"; echo cod2 > "$1/GAME"; echo "$2" > "$1/VERSION"; }
+    agent() { mkdir -p "$1"; echo "$2 ${3-plulocity tells that it runs}" > "$1/plulocity-agent.so"; echo cod2 > "$1/GAME"; echo "$2" > "$1/VERSION"; }
     installed() { mkdir -p "$PLUTAINER_RUNTIME_DIR/gamefiles"; cp "$PLULOCITY_AGENTS_DIR/plulocity-agent.so" "$PLUTAINER_RUNTIME_DIR/gamefiles/"; sha256sum < "$PLULOCITY_AGENTS_DIR/plulocity-agent.so" | cut -d' ' -f1 > "$PLUTAINER_RUNTIME_DIR/.plulocity-agent"; }
     eval "$3"
     cod_offer_plulocity_restart
@@ -56,23 +58,25 @@ run "with an agent of the user's own"       "$as_ever"  'PLULOCITY_PROXY=a.b; ag
 run "under another init"                    "*not restarted for newer agents*$as_ever"  "$proxy cod_can_start_over() { false; }"  'exit 3'
 run "the first agent, and no last one"      "$as_ever"  "$proxy"  'exit 3'
 run "asked to start again"                  "*Starting again*START OVER 0 \[77\]"  "$proxy"  'touch "$PLULOCITY_RESTART"'
-run "a file from an earlier start"          "$as_ever"  "$proxy mkdir -p /tmp/plulocity-restart.old; touch /tmp/plulocity-restart.old/restart"  'exit 3'
+run "a file from an earlier start"          "$as_ever"  "$proxy mkdir -p \"\$TMPDIR/plulocity-restart.old\"; touch \"\$TMPDIR/plulocity-restart.old/restart\""  'exit 3'
 run "a new agent, once"                     "*Trying it again (1 of 4)*sleep 5 | START OVER 1 \[77\]"  "$proxy $good"  'exit 3'
 run "a new agent, for the last time"        "*Going back to the last one*sleep 5 | START OVER 0 \[77\]"  "$proxy $good _PLUTAINER_STARTED_OVER=3"  'exit 3'
 run "World at War gets more tries"          "*Trying it again (4 of 8)*"  "$proxy $good BASE_GAME=t4 _PLUTAINER_STARTED_OVER=3"  'exit 3'
 soon="PLULOCITY_PROVEN_AFTER=1 PLULOCITY_HANGS_AFTER=20;"
 proven='await "${PLULOCITY_RESTART%/*}/proven"; exit 3'
-run "one that works, however soon it ends"  "$as_ever"  "$proxy $good PLULOCITY_PROVEN_AFTER=0.5"  "touch \"\$PLULOCITY_RESTART.runs\"; $proven"
-run "one that has yet to run, a while later"  "*Trying it again (1 of 4)*START OVER 1 \[77\]"  "$proxy $good PLULOCITY_PROVEN_AFTER=0.1 PLULOCITY_HANGS_AFTER=100000"  'sleep 1.5; exit 3'
+run "one that works, however soon it ends"  "$as_ever"  "$proxy $good PLULOCITY_PROVEN_AFTER=1"  "touch \"\$PLULOCITY_RESTART.runs\"; $proven"
+run "one that has yet to run, a while later"  "*Trying it again (1 of 4)*START OVER 1 \[77\]"  "$proxy $good PLULOCITY_PROVEN_AFTER=1 PLULOCITY_HANGS_AFTER=100000"  'sleep 1.5; exit 3'
 run "one with which the game hangs"         "*has not run a frame*END THE REST*START OVER 0 \[77\]"  "$proxy $good $soon"  'exec sleep 60'
-run "the same, but people may be playing"   "*So this goes on, and*Trying it again (1 of 4)*START OVER 1 \[77\]"  "$proxy $good $soon echo 0 > \"\$WORK/health\""  'await "${PLULOCITY_RESTART%/*}/judged"; sleep 1; exit 3'
+run "the same, but people may be playing"   "*but the game answers. So this goes on, and*Trying it again (1 of 4)*START OVER 1 \[77\]"  "$proxy $good $soon echo 0 > \"\$WORK/health\""  'await "${PLULOCITY_RESTART%/*}/judged"; sleep 1; exit 3'
+run "the same, with the health check off"    "*is not known, as PLUTAINER_HEALTHCHECK is off*Trying it again (1 of 4)*"  "$proxy $good $soon echo 0 > \"\$WORK/health\"; export PLUTAINER_HEALTHCHECK=false"  'await "${PLULOCITY_RESTART%/*}/judged"; sleep 1; exit 3'
 run "one that ran, and then stands still"   "*Trying it again (1 of 4)*START OVER 1 \[77\]"  "$proxy $good $soon"  'touch -d "-1 hour" "$PLULOCITY_RESTART.runs"; sleep 3; exit 3'
-run "one from before that says nothing"     "$as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLULOCITY_AGENTS_DIR\" new ''; installed; $good PLULOCITY_PROVEN_AFTER=0.5"  "$proven"
+run "one from before that says nothing"     "$as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLULOCITY_AGENTS_DIR\" new ''; installed; $good PLULOCITY_PROVEN_AFTER=1"  "$proven"
 run "started again, and it ends early"      "*Trying again (2 of 4)*START OVER 2 \[77\]"  "$proxy _PLUTAINER_STARTED_OVER=1"  'exit 3'
 run "but not for ever"                      "$as_ever"  "$proxy _PLUTAINER_STARTED_OVER=4"  'exit 3'
 run "one that failed is not taken again"    "*staying on version old*$as_ever"  "$proxy $good cod_plulocity_sum \"\$PLULOCITY_AGENTS_DIR\" > \"\$PLULOCITY_FAILED_FILE\"; cod_choose_plulocity_agent; installed; [[ \$(cat \"\$PLULOCITY_AGENTS_DIR/VERSION\") == old ]]"  'exit 3'
 run "no room for a copy of the last one"    "*could not bring back*Trying it again (1 of 4)*"  "$proxy $good cod_plulocity_sum \"\$PLULOCITY_AGENTS_DIR\" > \"\$PLULOCITY_FAILED_FILE\"; cp() { return 1; }; cod_choose_plulocity_agent; [[ \$(cat \"\$PLULOCITY_AGENTS_DIR/VERSION\") == new ]]"  'exit 3'
 
+"$real" 1.5  # as long as the watcher sleeps at a time
 while read -r pid; do
   ! kill -0 "$pid" 2>/dev/null || { echo "FAIL a sleep stayed behind"; failed=1; break; }
 done < "$WORK/sleeps"

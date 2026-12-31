@@ -1493,8 +1493,8 @@ cod_offer_plulocity_restart() {
   fi
   # New at each start, and nobody else's: one from before would make a crash look
   # like it was asked for.
-  rm -rf /tmp/plulocity-restart.* || true
-  folder="$(mktemp -d /tmp/plulocity-restart.XXXXXX)" || return 0
+  rm -rf "${TMPDIR:-/tmp}"/plulocity-restart.* || true
+  folder="$(mktemp -d "${TMPDIR:-/tmp}/plulocity-restart.XXXXXX")" || return 0
   export PLULOCITY_RESTART="$folder/restart"
   [[ "$BASE_GAME" != t4 ]] || PLULOCITY_STARTS=8
   PLULOCITY_STARTED=$SECONDS
@@ -1503,40 +1503,39 @@ cod_offer_plulocity_restart() {
 }
 
 # An agent touches this file from the game's own thread every few seconds. So the
-# game runs, and not just the agent's connections. One from before that says
-# nothing, and is not judged by it.
+# game runs, and not just the agent's connections. It has these words in its file.
+# One from before that says nothing, and is not judged by it.
 cod_plulocity_agent_runs() {
   [[ -n "$(find "$PLULOCITY_RESTART.runs" -mmin -0.5 2>/dev/null)" ]]
 }
 cod_plulocity_agent_tells() {
-  grep -qaF '.runs' "$PLULOCITY_AGENTS_DIR/$(basename "$(cod_plulocity_agent_path)")" 2>/dev/null
+  grep -qaF 'plulocity tells that it runs' "$PLULOCITY_AGENTS_DIR/$(basename "$(cod_plulocity_agent_path)")" 2>/dev/null
 }
 
-# Whether people may be playing: the game has run a frame, or answers a query. If
-# the health check is turned off, that is not known, so it says yes.
+# Whether people may be playing: the game has run a frame, or answers a query. It
+# is asked for a minute and a half, as a game answers nothing while it loads a map.
+# If the health check is turned off, that is not known, so it says yes.
 cod_may_have_players() {
   local i
-  [[ ! -e "$PLULOCITY_RESTART.runs" ]] || return 0
-  for i in 1 2 3; do
+  for i in 1 2 3 4; do
+    [[ ! -e "$PLULOCITY_RESTART.runs" ]] || return 0
     ! "$PLUTAINER_ROOT/healthcheck.sh" >/dev/null 2>&1 || return 0
-    cod_nap 2
+    (( i == 4 )) || cod_nap 30
   done
   return 1
 }
 
-# A sleep that ends with the watcher.
+# A long sleep would stay behind when the watcher is ended.
 cod_nap() {
-  sleep "$1" &
-  PLULOCITY_NAP=$!
-  wait "$PLULOCITY_NAP" || true
+  local until=$(( SECONDS + $1 ))
+  while (( SECONDS < until )); do sleep 1; done
 }
 
 # Runs beside the game. Keeps an agent that works, and goes back from a new one
 # with which the game never ran a frame. That ends the game, as a game that hangs
 # does not end by itself, but never one that people may be on.
 cod_watch_plulocity_agent() {
-  local waited="$PLULOCITY_PROVEN_AFTER" folder="${PLULOCITY_RESTART%/*}"
-  trap 'kill "${PLULOCITY_NAP:-}" 2>/dev/null; exit 0' TERM
+  local waited="$PLULOCITY_PROVEN_AFTER" folder="${PLULOCITY_RESTART%/*}" why
   cod_nap "$PLULOCITY_PROVEN_AFTER"
   until ! cod_plulocity_agent_tells || cod_plulocity_agent_runs; do
     # It may just load a map, when it can do nothing else.
@@ -1544,9 +1543,11 @@ cod_watch_plulocity_agent() {
       touch "$folder/judged"
       cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" || true
       if cod_may_have_players; then
-        echo "[WARN] The new Plulocity agent has not run in ${waited} seconds, but the game does. So this goes on, and the server goes back to the last agent when it starts the next time." >&2
+        plutainer_flag PLUTAINER_HEALTHCHECK && why="but the game answers" \
+          || why="and whether the game does is not known, as PLUTAINER_HEALTHCHECK is off"
+        echo "[WARN] The new Plulocity agent has not run in $(( SECONDS - PLULOCITY_STARTED )) seconds, ${why}. So this goes on, and the server goes back to the last agent when it starts the next time." >&2
       else
-        echo "[ERROR] The game has not run a frame with the new Plulocity agent in ${waited} seconds. Going back to the last one." >&2
+        echo "[ERROR] The game has not run a frame with the new Plulocity agent in $(( SECONDS - PLULOCITY_STARTED )) seconds, and it answers nobody. Going back to the last one." >&2
         touch "$folder/hangs"
         plutainer_end_the_rest
         exit 0
