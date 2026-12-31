@@ -84,6 +84,13 @@ done
 echo "[INFO] Linking game files..."
 plutainer_hook cod stage "${COD_HOOKS[@]}"
 
+# --- Started over ------------------------------------------------------------
+# For another agent, so with the same game. Plutonium asks the agent's list before
+# it updates, and the others would take whatever is out.
+if [[ -n "${_PLUTAINER_STARTED_OVER:-}" && "$COD_ENGINE" != plutonium ]]; then
+  export PLUTAINER_AUTO_UPDATE=false
+fi
+
 # --- Plulocity agent, part one ----------------------------------------------
 # With PLULOCITY_PROXY set, this gets it from the proxy.
 cod_receive_plulocity_agent
@@ -136,6 +143,7 @@ if plutainer_flag PLUTAINER_LOG_SYMLINKS; then
   "$PLUTAINER_ROOT/log-watcher.sh" &
 fi
 
+cod_offer_plulocity_restart
 cd "$COD_WORKDIR"
 
 echo "[INFO] Starting ${PLUTAINER_SERVER_NAME:-$COD_LABEL}..."

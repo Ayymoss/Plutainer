@@ -1427,6 +1427,114 @@ cod_receive_plulocity_agent() {
   if (( rc != 0 )) && cod_plulocity_has_agent; then
     echo "[WARN] Plulocity agent: the proxy did not hand one over; using the one from an earlier start." >&2
   fi
+  cod_choose_plulocity_agent
+}
+
+# --- An agent that does not work ---
+#
+# .plulocity.good is a copy of the last agent that the game ran with for two
+# minutes, and .plulocity.failed the checksum of one it did not. A server goes
+# back to the good one, until the proxy hands over yet another.
+PLULOCITY_GOOD_DIR="$PLULOCITY_AGENTS_DIR.good"
+PLULOCITY_FAILED_FILE="$PLULOCITY_AGENTS_DIR.failed"
+PLULOCITY_PROVEN_AFTER=120
+PLULOCITY_STARTS=4  # that fail in a row, before anything else is tried
+
+cod_plulocity_sum() {
+  sha256sum "$1/$(basename "$(cod_plulocity_agent_path)")" 2>/dev/null | cut -d' ' -f1
+}
+
+# Whether there is a good one that is another than the one handed over.
+cod_plulocity_can_go_back() {
+  [[ "$(cat "$PLULOCITY_GOOD_DIR/GAME" 2>/dev/null)" == "$GAME_NAME" && -n "$(cod_plulocity_sum "$PLULOCITY_GOOD_DIR")" \
+    && "$(cod_plulocity_sum "$PLULOCITY_GOOD_DIR")" != "$(cod_plulocity_sum "$PLULOCITY_AGENTS_DIR")" ]]
+}
+
+cod_choose_plulocity_agent() {
+  local file="games/${GAME_NAME}.exe" builds="$PLULOCITY_AGENTS_DIR/BUILDS" installed="" why=""
+  cod_plulocity_can_go_back || return 0
+  if [[ "$(cat "$PLULOCITY_FAILED_FILE" 2>/dev/null)" == "$(cod_plulocity_sum "$PLULOCITY_AGENTS_DIR")" ]]; then
+    why="the game did not run with the one that the proxy hands over"
+  elif [[ -f "$PLUTAINER_PLUTONIUM_DIR/$file" ]] && grep -qi "^need ${GAME_NAME} plutonium " "$builds" 2>/dev/null; then
+    installed="$(sha1sum < "$PLUTAINER_PLUTONIUM_DIR/$file" | cut -d' ' -f1)"
+    if ! cod_plulocity_knows "$builds" "$file" "$installed" && cod_plulocity_knows "$PLULOCITY_GOOD_DIR/BUILDS" "$file" "$installed" \
+      && ! { plutainer_flag PLUTAINER_AUTO_UPDATE && cod_plulocity_knows "$builds" "$file" "$(cod_plutonium_offers "$file")"; }; then
+      why="the one that the proxy hands over works neither with the installed ${GAME_NAME}.exe nor with the latest"
+    fi
+  fi
+  [[ -n "$why" ]] || return 0
+  echo "[WARN] Plulocity agent: staying on version $(cat "$PLULOCITY_GOOD_DIR/VERSION" 2>/dev/null || true), as ${why}." >&2
+  rm -rf "$PLULOCITY_AGENTS_DIR" && cp -a "$PLULOCITY_GOOD_DIR" "$PLULOCITY_AGENTS_DIR"
+}
+
+cod_plulocity_agent_listens() {
+  local port
+  port="$(printf ':%04X' "$PLULOCITY_AGENT_PORT")"
+  awk -v port="$port" '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
+
+# Whether the game can be started again with another agent, for the agent to know.
+# Only with one that came from the proxy.
+cod_offer_plulocity_restart() {
+  unset PLULOCITY_RESTART
+  [[ -n "${PLULOCITY_PROXY:-}" ]] && cod_plulocity_has_agent && ! cod_plulocity_agent_is_users || return 0
+  # New at each start, and nobody else's: one from before would make a crash look
+  # like it was asked for.
+  rm -rf /tmp/plulocity-restart.*
+  PLULOCITY_RESTART="$(mktemp -d /tmp/plulocity-restart.XXXXXX)/restart" || { unset PLULOCITY_RESTART; return 0; }
+  export PLULOCITY_RESTART
+  (
+    sleep "$PLULOCITY_PROVEN_AFTER"
+    if ! cod_plulocity_agent_listens; then
+      # The game may hang with it, which ends nothing.
+      cod_plulocity_can_go_back || exit 0
+      echo "[ERROR] The new Plulocity agent does not listen on port ${PLULOCITY_AGENT_PORT}, ${PLULOCITY_PROVEN_AFTER} seconds after the game was started with it. Going back to the last one." >&2
+      cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" && touch "${PLULOCITY_RESTART%/*}/hangs" && plutainer_end_the_rest
+      exit 0
+    fi
+    rm -rf "$PLULOCITY_GOOD_DIR.new"
+    cp -a "$PLULOCITY_AGENTS_DIR" "$PLULOCITY_GOOD_DIR.new" && rm -rf "$PLULOCITY_GOOD_DIR" \
+      && mv "$PLULOCITY_GOOD_DIR.new" "$PLULOCITY_GOOD_DIR"
+  ) &
+  disown  # or the shell says so when it is ended
+  PLULOCITY_STARTED=$SECONDS
+}
+
+# launch_game calls this when the game has ended.
+#
+# After a start that was asked for in here, nothing outside may start the server
+# again. So if the game ends soon after one, that is done from here as well, a
+# few times. And an agent is only to blame if it happens several times in a row:
+# World at War fails about every fifth start under Wine without any. The exit
+# code does not help, as Plutonium's is 0 then too.
+plutainer_game_ended() {
+  local early="${_PLUTAINER_STARTED_OVER:-0}" lasted=$(( SECONDS - PLULOCITY_STARTED ))
+  [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0
+  if [[ -f "$PLULOCITY_RESTART" ]]; then
+    echo "[INFO] Starting again for a newer Plulocity agent."
+    plutainer_start_over
+  fi
+  [[ ! -f "${PLULOCITY_RESTART%/*}/hangs" ]] || plutainer_start_over
+  (( lasted < PLULOCITY_PROVEN_AFTER )) || return 0
+  early=$(( early + 1 ))
+  if cod_plulocity_can_go_back; then
+    if (( early < PLULOCITY_STARTS )); then
+      echo "[WARN] The game ended (rc=$1) ${lasted} seconds after it started with a new Plulocity agent. Trying it again." >&2
+    else
+      echo "[ERROR] The game ended (rc=$1) ${lasted} seconds after it started with a new Plulocity agent, as did ${early} starts in a row. Going back to the last one." >&2
+      cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" || return 0
+      early=0
+    fi
+  else
+    if [[ -f "$PLULOCITY_FAILED_FILE" ]] && (( early >= PLULOCITY_STARTS )); then
+      # It ends with the good one as well, so the new one was not to blame.
+      rm -rf "$PLULOCITY_FAILED_FILE" "$PLULOCITY_GOOD_DIR"
+    fi
+    [[ -n "${_PLUTAINER_STARTED_OVER:-}" ]] && (( early <= PLULOCITY_STARTS )) || return 0
+    echo "[WARN] The game ended (rc=$1) ${lasted} seconds after it was started again. Trying again." >&2
+  fi
+  sleep 5
+  plutainer_start_over "$early"
 }
 
 # Whether there is one for this game, which the volume may have changed since.
@@ -1451,14 +1559,18 @@ cod_plulocity_holds_update() {
 
   installed="$(sha1sum < "$PLUTAINER_PLUTONIUM_DIR/$file" | cut -d' ' -f1)"
   cod_plulocity_knows "$builds" "$file" "$installed" || return 1
-  offered="$(curl -fsS --max-time 20 "$PLUTONIUM_MANIFEST_URL" 2>/dev/null \
-    | jq -r --arg file "$file" '.files[] | select(.name == $file) | .hash' 2>/dev/null)" || return 1
+  offered="$(cod_plutonium_offers "$file")" || return 1
   [[ -n "$offered" ]] || return 1
   cod_plulocity_knows "$builds" "$file" "$offered" && return 1
 
   echo "[WARN] Holding back a Plutonium update: it changes ${GAME_NAME}.exe, and Plulocity's agent does not work with" >&2
   echo "[WARN]   the new one yet. Update the proxy and restart this server to get both. Until then it stays on its" >&2
   echo "[WARN]   version, which updated players may not be able to join." >&2
+}
+
+cod_plutonium_offers() {
+  curl -fsS --max-time 20 "$PLUTONIUM_MANIFEST_URL" 2>/dev/null \
+    | jq -r --arg file "$1" '.files[] | select(.name == $file) | .hash' 2>/dev/null
 }
 
 cod_plulocity_knows() {
@@ -1493,7 +1605,7 @@ cod_sync_plulocity_agent() {
       echo "[INFO] PLULOCITY_PROXY is not set; removed the Plulocity agent (runtime/$rel)."
     fi
     rm -f "$record" || true
-    rm -rf "$PLULOCITY_AGENTS_DIR" || true
+    rm -rf "$PLULOCITY_AGENTS_DIR" "$PLULOCITY_GOOD_DIR" "$PLULOCITY_FAILED_FILE" || true
     return 0
   fi
 

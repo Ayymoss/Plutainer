@@ -262,10 +262,53 @@ launch_game() {
   local rc=$?
   set -e
 
+  if declare -F plutainer_game_ended >/dev/null 2>&1; then
+    plutainer_game_ended "$rc"
+  fi
   echo "[INFO] Game process exited (rc=$rc)." >&2
   echo "[INFO] Sleeping 30s before container exit to throttle restart." >&2
   sleep 30
   exit "$rc"
+}
+
+# Ends all that runs in the container but the script itself and whoever calls
+# this. Whoever came in by `docker exec` has no ancestor in here, and stays.
+plutainer_end_the_rest() {
+  local attempt pid parent stat left
+  disown -a  # or the shell reports each that is its own
+  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    left=""
+    for stat in /proc/[0-9]*/stat; do
+      pid="${stat#/proc/}"; pid="${pid%/stat}"
+      [[ "$pid" == 1 || "$pid" == "$$" || "$pid" == "$BASHPID" ]] && continue
+      parent="$pid"
+      while (( parent > 1 )); do
+        parent="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$parent/status" 2>/dev/null || true)"
+        parent="${parent:-0}"
+      done
+      (( parent == 1 )) && ! grep -q '^State:[[:space:]]*Z' "/proc/$pid/status" 2>/dev/null || continue
+      kill -KILL "$pid" 2>/dev/null && left+=" $pid"
+    done
+    [[ -n "$left" ]] || return 0
+    sleep 0.2
+  done
+  echo "[WARN] Still running from before:$left" >&2
+}
+
+# Runs everything from the entrypoint on again, in the same container, so that it
+# does not take a restart policy. With the environment the container was made
+# with, as the scripts have changed theirs. The game is not updated: whoever asks
+# for this wants the same one.
+# Args: how many times in a row the game has ended early.
+plutainer_start_over() {
+  local -a environment=()
+  plutainer_end_the_rest
+  mapfile -d '' -t environment < /proc/1/environ 2>/dev/null || true
+  cd "$PLUTAINER_ROOT"
+  if (( ${#environment[@]} )); then
+    exec env -i "${environment[@]}" _PLUTAINER_STARTED_OVER="${1:-0}" ./entrypoint.sh
+  fi
+  _PLUTAINER_STARTED_OVER="${1:-0}" exec ./entrypoint.sh
 }
 
 # As launch_game, but forwards SIGTERM to the game so it can shut down cleanly.
