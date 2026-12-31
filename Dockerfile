@@ -1,16 +1,26 @@
+# Every file this build downloads itself has a checksum, so one that changed
+# upstream stops the build. `tools/pins.sh` shows what has a newer release, and
+# `tools/pins.sh raise <name>` changes a version together with its checksums.
+#
+# Only runs the downloads of the first two stages; nothing of it ships.
+ARG ALPINE_IMAGE=alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+
 # DSP's client-side Steam API refuses to start without a desktop Steam client.
 # A dedicated container should not store a user's Steam credentials, so ship a
 # pinned, checksum-verified API-compatible replacement for the owned game files
 # the user mounts. Only the x64 regular DLL and its license enter the final
 # image; the game mount itself stays untouched.
-FROM alpine:3.22 AS nebula-steam-api
+FROM ${ALPINE_IMAGE} AS nebula-steam-api
 ARG GBE_JOB=4247811307
 ARG GBE_SHA256=0cfe547ea82071953cf99daffa3bd11bb468eec0e400961e7e33e4dc36674ea8
+ARG GBE_LICENSE_COMMIT=475342f0d8b2bd7eb0d93bd7cfdd61e3ae7cda24
+ARG GBE_LICENSE_SHA256=e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118
 RUN apk add --no-cache wget \
     && mkdir -p /out \
     && wget -q -O /out/steam_api64.dll "https://gitlab.com/Mr_Goldberg/goldberg_emulator/-/jobs/${GBE_JOB}/artifacts/raw/release/steam_api64.dll" \
     && echo "${GBE_SHA256}  /out/steam_api64.dll" | sha256sum -c - \
-    && wget -q -O /out/LICENSE "https://gitlab.com/Mr_Goldberg/goldberg_emulator/-/raw/master/LICENSE" \
+    && wget -q -O /out/LICENSE "https://gitlab.com/Mr_Goldberg/goldberg_emulator/-/raw/${GBE_LICENSE_COMMIT}/LICENSE" \
+    && echo "${GBE_LICENSE_SHA256}  /out/LICENSE" | sha256sum -c - \
     && test -s /out/steam_api64.dll \
     && test -s /out/LICENSE
 
@@ -26,9 +36,12 @@ RUN apk add --no-cache wget \
 #
 # CoD2x is not here on purpose: its repository states no licence, so the image
 # does not redistribute it. cod_update_cod2x fetches it on first start.
-FROM alpine:3.22 AS activision-servers
+FROM ${ALPINE_IMAGE} AS activision-servers
 ARG VCODLIB_REF=test-bin09
+ARG VCODLIB_SHA256=31e8a92805f92e9451b27de058139255a0e7953426027ce7c5f46adcfdc73bb4
 ARG ZK_LIBCOD_REF=v16.0
+ARG ZK_LIBCOD_SHA256=178683c24f11c3fe327c0070368a37817709f4a98ce66f8c66ba2212f5c21c7a
+ARG ZK_LIBCOD_LNXDED_SHA256=05e774a3ee9fb487d4ec8a3d7d8d8e667f8ae459653e3c9e60a1c55604d5a3a7
 RUN apk add --no-cache curl tar bzip2 xz dpkg \
     && mkdir -p /out/lib /out/cod1 /out/coduo /out/cod2 /tmp/w && cd /tmp/w \
     && get() { o="$1"; shift; for u in "$@"; do \
@@ -53,11 +66,11 @@ RUN apk add --no-cache curl tar bzip2 xz dpkg \
     && cd /out && printf '%s\n' \
       '3263112b262fa63066f03fc3a864a3c20fcf83ef0c88874496cbe7c6ef57497a  cod1/cod_lnxded' \
       '5f55bc014cded4680693154f542be37294bf2506c78b021b46bf26a1f7f840e8  cod1/game.mp.i386.so' \
-      '31e8a92805f92e9451b27de058139255a0e7953426027ce7c5f46adcfdc73bb4  cod1/vcodlib.so' \
+      "${VCODLIB_SHA256}  cod1/vcodlib.so" \
       '24b0d8269a1ae97e9fe29cd338288e18d804678bdc184a43990a29dad77961f1  coduo/coduo_lnxded' \
       '4d2391c10e234559ace294fb69d96741cad522653c361f13f626f4dc1891acb7  coduo/game.mp.uo.i386.so' \
-      '05e774a3ee9fb487d4ec8a3d7d8d8e667f8ae459653e3c9e60a1c55604d5a3a7  cod2/cod2_lnxded' \
-      '178683c24f11c3fe327c0070368a37817709f4a98ce66f8c66ba2212f5c21c7a  cod2/libcod2.so' \
+      "${ZK_LIBCOD_LNXDED_SHA256}  cod2/cod2_lnxded" \
+      "${ZK_LIBCOD_SHA256}  cod2/libcod2.so" \
       'a57bed6895169e9b0bb82917fb043c52ecae03e2a37b0ac83d1874ae89503da4  lib/libstdc++.so.5' \
       | sha256sum -c - \
     && chmod 755 cod1/* coduo/* cod2/* lib/*
@@ -67,6 +80,10 @@ RUN apk add --no-cache curl tar bzip2 xz dpkg \
 # socket syscalls instead of the i386 socketcall(2) multiplexer. Docker 29.4.2's
 # default seccomp profile blocks socketcall(2) entirely (CVE-2026-31431, "Copy
 # Fail"), which broke Debian/WineHQ-based builds — this base avoids that path.
+#
+# The tag, not a digest: `pacman -Syu` below replaces its packages with today's
+# anyway, so a digest would fix nothing that ships. It would also break in time:
+# the base of January 2025 does not know the keys of today's packagers.
 FROM archlinux:base
 
 # multilib supplies lib32-glibc/lib32-gcc-libs, needed by CoD4x and
@@ -104,31 +121,27 @@ WORKDIR /home/plutainer/.plutainer
 # wineboot does not need the display and merely warns while initialising.
 RUN wineboot -u && wineserver -w
 
-RUN wget https://github.com/mxve/plutonium-updater.rs/releases/latest/download/plutonium-updater-x86_64-unknown-linux-gnu.tar.gz -O plutonium-updater.tar.gz && \
+ARG PLUTONIUM_UPDATER_REF=v0.4.5
+ARG PLUTONIUM_UPDATER_SHA256=7c956d404c0628f7cbaadad476a9f20c8237efc0dde48ec2487456d8ca6e9cf4
+RUN wget -q -O plutonium-updater.tar.gz "https://github.com/mxve/plutonium-updater.rs/releases/download/${PLUTONIUM_UPDATER_REF}/plutonium-updater-x86_64-unknown-linux-gnu.tar.gz" && \
+    echo "${PLUTONIUM_UPDATER_SHA256}  plutonium-updater.tar.gz" | sha256sum -c - && \
     tar -xzvf plutonium-updater.tar.gz && \
     rm plutonium-updater.tar.gz
 
-# IW4X_LAUNCHER_REF keys the layer cache on upstream's current release tag:
-# without a changing ARG the RUN's command string is constant, so BuildKit
-# reuses this layer indefinitely and the image can ship a launcher binary many
-# releases out of date. CI passes the resolved tag.
+# The launcher runs with --no-self-update, so this is the version users have
+# until it is raised here. What it installs (IW4x itself) stays the newest.
 #
-# The download URL is built from the tag, not looked up through api.github.com.
-# An unauthenticated API call from a shared CI runner can be rate-limited into
-# an empty answer, which is what broke the 2026-12-07 build. With no build arg
-# (a local build), the tag comes from the releases/latest redirect, which is not
-# an API call. Asset names are launcher-<tag without v>-x86_64-linux-glibc.tar.xz.
-ARG IW4X_LAUNCHER_REF=latest
+# The download URL is built from the tag, not looked up through api.github.com:
+# an unauthenticated API call from a shared CI runner can be rate-limited into
+# an empty answer, which is what broke the 2026-12-07 build.
+ARG IW4X_LAUNCHER_REF=v1.1.9-a.4
+ARG IW4X_LAUNCHER_SHA256=6c0bac4bb38c95a308b77dd724d009ae50efb4d57dbbde48ffa9e7aadbe6a97d
 RUN set -eu; \
     tag="${IW4X_LAUNCHER_REF}"; \
-    if [ "$tag" = latest ]; then \
-      tag=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/iw4x/launcher/releases/latest); \
-      tag="${tag##*/}"; \
-    fi; \
     IW4X_URL="https://github.com/iw4x/launcher/releases/download/${tag}/launcher-${tag#v}-x86_64-linux-glibc.tar.xz"; \
-    echo "upstream iw4x/launcher release: ${tag} (${IW4X_URL})"; \
     wget -q -O iw4x-launcher.tar.xz "$IW4X_URL" \
       || { echo "iw4x launcher download failed: ${IW4X_URL}" >&2; exit 1; }; \
+    echo "${IW4X_LAUNCHER_SHA256}  iw4x-launcher.tar.xz" | sha256sum -c -; \
     mkdir -p iw4x-launcher-extract && \
     tar -xJf iw4x-launcher.tar.xz -C iw4x-launcher-extract && \
     BIN=$(find iw4x-launcher-extract -type f \( -name 'iw4x-launcher' -o -name 'launcher' \) | head -n1) && \
@@ -144,11 +157,14 @@ RUN set -eu; \
 # client-side. cod4x_ambfix.ff is skipped too; a running server references it
 # zero times.
 #
-# Both refs are pinned rather than tracking "latest": upstream's last server
-# release is 21.2 (2022) and the binary self-updates at runtime anyway, so a
-# moving target here would buy nothing and cost reproducibility.
+# Both refs are pinned rather than tracking "latest": the binary self-updates at
+# runtime anyway, so a moving target here would buy nothing and cost
+# reproducibility.
 ARG COD4X_SERVER_REF=21.2
+ARG COD4X_SERVER_SHA256=cd3c4ce58f25d0611ef6a404dd307adbf99a1d37a60ced6b91bae09aa68e0cd0
 ARG COD4X_CLIENT_REF=21.3
+ARG COD4X_PATCHV2_SHA256=02a834ca1c1278ec9bd2113f402850454f5c39aa787603dc5132cbb114fda01a
+ARG COD4X_IWD_SHA256=8188b0bedb08aebbd51aad023ed6bb8a0e9fb996d682ae5c787407bfb66e3733
 RUN set -eux; \
     mkdir -p cod4x/zone/english cod4x/main; \
     SERVER_URL="https://github.com/callofduty4x/CoD4x_Server/releases/download/${COD4X_SERVER_REF}"; \
@@ -156,7 +172,12 @@ RUN set -eux; \
     wget -q -O cod4x/cod4x18_dedrun "${SERVER_URL}/cod4x18_dedrun"; \
     chmod +x cod4x/cod4x18_dedrun; \
     wget -q -O cod4x/zone/english/cod4x_patchv2.ff "${CLIENT_URL}/cod4x_patchv2.ff"; \
-    wget -q -O cod4x/main/jcod4x_00.iwd "${CLIENT_URL}/jcod4x_00.iwd"
+    wget -q -O cod4x/main/jcod4x_00.iwd "${CLIENT_URL}/jcod4x_00.iwd"; \
+    printf '%s\n' \
+      "${COD4X_SERVER_SHA256}  cod4x/cod4x18_dedrun" \
+      "${COD4X_PATCHV2_SHA256}  cod4x/zone/english/cod4x_patchv2.ff" \
+      "${COD4X_IWD_SHA256}  cod4x/main/jcod4x_00.iwd" \
+      | sha256sum -c -
 
 # CoD4x's Steam bridge and the Steam library it loads. Player ids come from
 # Steam: without these the server runs, but gives every player the id 0, so
@@ -197,8 +218,12 @@ COPY --chown=plutainer:plutainer seed-configs/ seed-configs/
 # client: that pulls a few hundred MB into $HOME which every CoD-only user would
 # then carry forever, and steamcmd self-updates on first run anyway. The cost
 # is a slower first start for SteamCMD games only.
+#
+# Valve gives the archive no version, but it is the same file since January 2018.
+ARG STEAMCMD_SHA256=cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c
 RUN mkdir -p steamcmd && \
     wget -qO steamcmd.tar.gz https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz && \
+    echo "${STEAMCMD_SHA256}  steamcmd.tar.gz" | sha256sum -c - && \
     tar -xzf steamcmd.tar.gz -C steamcmd && \
     rm steamcmd.tar.gz
 

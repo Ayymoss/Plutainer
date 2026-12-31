@@ -66,7 +66,11 @@ The capability checks stay even though every image now has every binary: the `co
 
 **cod4x needs x86**: upstream's native Linux server is a 32-bit x86 ELF.
 
-**`IW4X_LAUNCHER_REF` is load-bearing — do not remove it.** The Dockerfile fetches the launcher inside a `RUN`, so the layer cache key never changes on its own and upstream changes stay invisible until eviction. CI resolves the upstream release tag and passes it to key the cache. The download URL is also built from that tag (`launcher-<tag without v>-x86_64-linux-glibc.tar.xz`), never looked up through `api.github.com` inside the build: an unauthenticated API call from a shared runner was rate-limited into an empty answer and broke the 2026-12-07 build. With no build arg (a local build) the tag comes from the `releases/latest` redirect, which is not an API call.
+## Raising a pinned version
+
+Every file the image build downloads itself has a checksum in the `Dockerfile`, and CoD2x, which is fetched on first start, has one in `lib/cod.sh`. A changed file stops the build. `tools/pins.sh` lists the versions and what is newer (each publish shows the same as notices, and never changes anything), `tools/pins.sh raise <name> [version]` writes the version and its checksums. Read the release notes, build, start the game that uses it, commit. **`plutonium-updater` and `iw4x-launcher` matter most:** they talk to services that can change, users keep the old one until it is raised here and an image is published, and when an old one stops working, first starts fail and existing servers get no updates. The games themselves still update on their own. By hand: the actions in the workflow (commit id, version as comment), `ALPINE_IMAGE`, CoD4x's package, Goldberg.
+
+Not pinned: `archlinux:base` and its packages, since `pacman -Syu` replaces them with today's in any case, and Arch's mirrors keep no older ones. An old base also stops working: in December 2026 one from January 2026 still built, one from January 2025 failed on unknown packager keys. SteamCMD's archive has only a checksum, as Valve gives it no version; if Valve replaces it, `tools/pins.sh raise steamcmd`.
 
 Seed configs are a single `COPY seed-configs/`; the files are vendored (see below), not fetched at build time.
 
