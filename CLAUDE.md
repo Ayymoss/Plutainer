@@ -46,7 +46,7 @@ docker run -e PLUTAINER_GAME=iw4x -e PLUTAINER_CONFIG_FILE=server.cfg \
   -p 28960:28960/udp plutainer
 ```
 
-There are no automated tests or linters. The CI pipeline (`.github/workflows/docker-publish.yml`) builds and pushes to `ghcr.io` on pushes to `main` and on releases.
+There are no automated tests or linters, except `tools/test-game-end.sh` for what happens when a CoD server's game ends. Run it after changing `launch_game` or anything about Plulocity's agent. The CI pipeline (`.github/workflows/docker-publish.yml`) builds and pushes to `ghcr.io` on pushes to `main` and on releases.
 
 ## Tags
 

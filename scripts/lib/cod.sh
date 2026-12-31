@@ -1464,51 +1464,80 @@ cod_choose_plulocity_agent() {
   fi
   [[ -n "$why" ]] || return 0
   echo "[WARN] Plulocity agent: staying on version $(cat "$PLULOCITY_GOOD_DIR/VERSION" 2>/dev/null || true), as ${why}." >&2
-  rm -rf "$PLULOCITY_AGENTS_DIR" && cp -a "$PLULOCITY_GOOD_DIR" "$PLULOCITY_AGENTS_DIR"
+  # The new one stays if there is no room for a copy.
+  rm -rf "$PLULOCITY_AGENTS_DIR.new" || true
+  if cp -a "$PLULOCITY_GOOD_DIR" "$PLULOCITY_AGENTS_DIR.new"; then
+    rm -rf "$PLULOCITY_AGENTS_DIR" && mv "$PLULOCITY_AGENTS_DIR.new" "$PLULOCITY_AGENTS_DIR" && return 0
+  fi
+  rm -rf "$PLULOCITY_AGENTS_DIR.new" || true
+  echo "[WARN] Plulocity agent: could not bring back the last one, so the server starts with the one from the proxy." >&2
 }
 
-cod_plulocity_agent_listens() {
-  local port
-  port="$(printf ':%04X' "$PLULOCITY_AGENT_PORT")"
-  awk -v port="$port" '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null
+# Whether everything can be started over in this container. Not if there is another
+# init in front of ours, which takes the container down when ours goes, or if other
+# containers' processes are in sight.
+cod_can_start_over() {
+  [[ "$PPID" == 1 && "$(cat /proc/1/comm 2>/dev/null)" == catatonit ]]
 }
 
 # Whether the game can be started again with another agent, for the agent to know.
 # Only with one that came from the proxy.
 cod_offer_plulocity_restart() {
+  local folder
   unset PLULOCITY_RESTART
   [[ -n "${PLULOCITY_PROXY:-}" ]] && cod_plulocity_has_agent && ! cod_plulocity_agent_is_users || return 0
+  if ! cod_can_start_over; then
+    echo "[INFO] Plulocity agent: this server is not restarted for newer agents, as Plutainer's own init is not the container's first process. Leave out \"init: true\" and \"pid:\" to have that."
+    return 0
+  fi
   # New at each start, and nobody else's: one from before would make a crash look
   # like it was asked for.
-  rm -rf /tmp/plulocity-restart.*
-  PLULOCITY_RESTART="$(mktemp -d /tmp/plulocity-restart.XXXXXX)/restart" || { unset PLULOCITY_RESTART; return 0; }
-  export PLULOCITY_RESTART
-  (
-    sleep "$PLULOCITY_PROVEN_AFTER"
-    if ! cod_plulocity_agent_listens; then
-      # The game may hang with it, which ends nothing.
-      cod_plulocity_can_go_back || exit 0
-      echo "[ERROR] The new Plulocity agent does not listen on port ${PLULOCITY_AGENT_PORT}, ${PLULOCITY_PROVEN_AFTER} seconds after the game was started with it. Going back to the last one." >&2
-      cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" && touch "${PLULOCITY_RESTART%/*}/hangs" && plutainer_end_the_rest
-      exit 0
-    fi
-    rm -rf "$PLULOCITY_GOOD_DIR.new"
-    cp -a "$PLULOCITY_AGENTS_DIR" "$PLULOCITY_GOOD_DIR.new" && rm -rf "$PLULOCITY_GOOD_DIR" \
-      && mv "$PLULOCITY_GOOD_DIR.new" "$PLULOCITY_GOOD_DIR"
-  ) &
-  disown  # or the shell says so when it is ended
+  rm -rf /tmp/plulocity-restart.* || true
+  folder="$(mktemp -d /tmp/plulocity-restart.XXXXXX)" || return 0
+  export PLULOCITY_RESTART="$folder/restart"
+  [[ "$BASE_GAME" != t4 ]] || PLULOCITY_STARTS=8
   PLULOCITY_STARTED=$SECONDS
+  cod_watch_plulocity_agent &
+  PLULOCITY_WATCHER=$!
 }
 
-# launch_game calls this when the game has ended.
+# The agent touches this file from the game's own thread every few seconds. So the
+# game runs, and not just the agent's connections.
+cod_plulocity_agent_runs() {
+  [[ -n "$(find "$PLULOCITY_RESTART.runs" -mmin -0.5 2>/dev/null)" ]]
+}
+
+# Runs beside the game. Keeps an agent that works, and ends the game if it hangs
+# with a new one, which ends nothing by itself.
+cod_watch_plulocity_agent() {
+  local i
+  sleep "$PLULOCITY_PROVEN_AFTER"
+  for (( i = 0; i < 18; i++ )); do  # it may just load a map, when it can do nothing else
+    if cod_plulocity_agent_runs; then
+      rm -rf "$PLULOCITY_GOOD_DIR.new"
+      cp -a "$PLULOCITY_AGENTS_DIR" "$PLULOCITY_GOOD_DIR.new" && rm -rf "$PLULOCITY_GOOD_DIR" \
+        && mv "$PLULOCITY_GOOD_DIR.new" "$PLULOCITY_GOOD_DIR"
+      return
+    fi
+    sleep 5
+  done
+  cod_plulocity_can_go_back || return 0
+  echo "[ERROR] The game has not run a frame with the new Plulocity agent in $(( PLULOCITY_PROVEN_AFTER + 90 )) seconds. Going back to the last one." >&2
+  cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" && touch "${PLULOCITY_RESTART%/*}/hangs" && plutainer_end_the_rest
+}
+
+# launch_game calls this when the game has ended. Nothing may differ for servers
+# without an agent from a proxy.
 #
 # After a start that was asked for in here, nothing outside may start the server
 # again. So if the game ends soon after one, that is done from here as well, a
 # few times. And an agent is only to blame if it happens several times in a row:
-# World at War fails about every fifth start under Wine without any. The exit
-# code does not help, as Plutonium's is 0 then too.
+# World at War fails up to every second start under Wine, with an agent or
+# without. The exit code does not help, as Plutonium's is 0 then too.
 plutainer_game_ended() {
-  [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0  # no agent from a proxy, so nothing below is set
+  [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0
+  # First, or it takes the game for one that hangs.
+  { kill "$PLULOCITY_WATCHER" && wait "$PLULOCITY_WATCHER"; } 2>/dev/null || true
   local early="${_PLUTAINER_STARTED_OVER:-0}" lasted=$(( SECONDS - PLULOCITY_STARTED ))
   if [[ -f "$PLULOCITY_RESTART" ]]; then
     echo "[INFO] Starting again for a newer Plulocity agent."
@@ -1519,7 +1548,7 @@ plutainer_game_ended() {
   early=$(( early + 1 ))
   if cod_plulocity_can_go_back; then
     if (( early < PLULOCITY_STARTS )); then
-      echo "[WARN] The game ended (rc=$1) ${lasted} seconds after it started with a new Plulocity agent. Trying it again." >&2
+      echo "[WARN] The game ended (rc=$1) ${lasted} seconds after it started with a new Plulocity agent. Trying it again (${early} of ${PLULOCITY_STARTS})." >&2
     else
       echo "[ERROR] The game ended (rc=$1) ${lasted} seconds after it started with a new Plulocity agent, as did ${early} starts in a row. Going back to the last one." >&2
       cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" || return 0
@@ -1528,10 +1557,10 @@ plutainer_game_ended() {
   else
     if [[ -f "$PLULOCITY_FAILED_FILE" ]] && (( early >= PLULOCITY_STARTS )); then
       # It ends with the good one as well, so the new one was not to blame.
-      rm -rf "$PLULOCITY_FAILED_FILE" "$PLULOCITY_GOOD_DIR"
+      rm -rf "$PLULOCITY_FAILED_FILE" "$PLULOCITY_GOOD_DIR" || true
     fi
     [[ -n "${_PLUTAINER_STARTED_OVER:-}" ]] && (( early <= PLULOCITY_STARTS )) || return 0
-    echo "[WARN] The game ended (rc=$1) ${lasted} seconds after it was started again. Trying again." >&2
+    echo "[WARN] The game ended (rc=$1) ${lasted} seconds after it was started again. Trying again (${early} of ${PLULOCITY_STARTS})." >&2
   fi
   sleep 5
   plutainer_start_over "$early"

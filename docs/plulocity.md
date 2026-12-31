@@ -57,9 +57,9 @@ The agents are open source and built by [Plulocity's pipeline](https://github.co
 
 **How do I remove it?** Remove `PLULOCITY_PROXY` and recreate the container. Plutainer deletes the file it installed.
 
-**How do I update it?** Update the proxy. Once a server is empty, the proxy has it stop, and Plutainer starts the game again with the new agent, in the same container and whatever its `restart:` policy is. The game's version stays, except that Plutonium is updated as at any start. `"updateAgents": false` in the proxy's `network.json` turns that off: then restart the server yourself.
+**How do I update it?** Update the proxy. Once a server is empty, the proxy has it stop, and Plutainer starts the game again with the new agent, in the same container and whatever its `restart:` policy is. The game's version stays, except that Plutonium is updated as at any start. `"updateAgents": false` in the proxy's `network.json` turns that off: then restart the server yourself. It also does not happen with `init: true` or `pid:` in your compose file, as Plutainer cannot start over then, nor with an agent that you put there yourself.
 
-**What if a new agent does not work?** If the game ends within two minutes after it was started with one, four times in a row, or the agent does not answer by then, Plutainer goes back to the last one that ran for two minutes. The log says so. It stays with that until the proxy hands over yet another.
+**What if a new agent does not work?** If the game ends within two minutes after it was started with one, four times in a row (eight for World at War, which often fails to start by itself), or the game hangs, Plutainer goes back to the last one that ran for two minutes. The log says so. It stays with that until the proxy hands over yet another.
 
 **Can I use another version?** Put your file in the place above. Plutainer leaves a file alone that it did not install, says so in the log, and does not wait for the proxy. Delete yours to go back.
 

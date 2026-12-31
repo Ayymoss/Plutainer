@@ -272,9 +272,12 @@ launch_game() {
 }
 
 # Ends all that runs in the container but the script itself and whoever calls
-# this. Whoever came in by `docker exec` has no ancestor in here, and stays.
+# this. Whoever came in by `docker exec` has no ancestor in here, and stays. Only
+# for when the first process is our own init: otherwise that would go as well, and
+# processes of others.
 plutainer_end_the_rest() {
   local attempt pid parent stat left
+  [[ "$PPID" == 1 && "$(cat /proc/1/comm 2>/dev/null)" == catatonit ]] || return 0
   disown -a  # or the shell reports each that is its own
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
     left=""
