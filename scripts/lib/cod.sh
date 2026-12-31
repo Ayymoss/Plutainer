@@ -1438,6 +1438,7 @@ cod_receive_plulocity_agent() {
 PLULOCITY_GOOD_DIR="$PLULOCITY_AGENTS_DIR.good"
 PLULOCITY_FAILED_FILE="$PLULOCITY_AGENTS_DIR.failed"
 PLULOCITY_PROVEN_AFTER=120
+PLULOCITY_HANGS_AFTER=210
 PLULOCITY_STARTS=4  # that fail in a row, before anything else is tried
 
 cod_plulocity_sum() {
@@ -1501,29 +1502,63 @@ cod_offer_plulocity_restart() {
   PLULOCITY_WATCHER=$!
 }
 
-# The agent touches this file from the game's own thread every few seconds. So the
-# game runs, and not just the agent's connections.
+# An agent touches this file from the game's own thread every few seconds. So the
+# game runs, and not just the agent's connections. One from before that says
+# nothing, and is not judged by it.
 cod_plulocity_agent_runs() {
   [[ -n "$(find "$PLULOCITY_RESTART.runs" -mmin -0.5 2>/dev/null)" ]]
 }
+cod_plulocity_agent_tells() {
+  grep -qaF '.runs' "$PLULOCITY_AGENTS_DIR/$(basename "$(cod_plulocity_agent_path)")" 2>/dev/null
+}
 
-# Runs beside the game. Keeps an agent that works, and ends the game if it hangs
-# with a new one, which ends nothing by itself.
-cod_watch_plulocity_agent() {
+# Whether people may be playing: the game has run a frame, or answers a query. If
+# the health check is turned off, that is not known, so it says yes.
+cod_may_have_players() {
   local i
-  sleep "$PLULOCITY_PROVEN_AFTER"
-  for (( i = 0; i < 18; i++ )); do  # it may just load a map, when it can do nothing else
-    if cod_plulocity_agent_runs; then
-      rm -rf "$PLULOCITY_GOOD_DIR.new"
-      cp -a "$PLULOCITY_AGENTS_DIR" "$PLULOCITY_GOOD_DIR.new" && rm -rf "$PLULOCITY_GOOD_DIR" \
-        && mv "$PLULOCITY_GOOD_DIR.new" "$PLULOCITY_GOOD_DIR"
-      return
-    fi
-    sleep 5
+  [[ ! -e "$PLULOCITY_RESTART.runs" ]] || return 0
+  for i in 1 2 3; do
+    ! "$PLUTAINER_ROOT/healthcheck.sh" >/dev/null 2>&1 || return 0
+    cod_nap 2
   done
-  cod_plulocity_can_go_back || return 0
-  echo "[ERROR] The game has not run a frame with the new Plulocity agent in $(( PLULOCITY_PROVEN_AFTER + 90 )) seconds. Going back to the last one." >&2
-  cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" && touch "${PLULOCITY_RESTART%/*}/hangs" && plutainer_end_the_rest
+  return 1
+}
+
+# A sleep that ends with the watcher.
+cod_nap() {
+  sleep "$1" &
+  PLULOCITY_NAP=$!
+  wait "$PLULOCITY_NAP" || true
+}
+
+# Runs beside the game. Keeps an agent that works, and goes back from a new one
+# with which the game never ran a frame. That ends the game, as a game that hangs
+# does not end by itself, but never one that people may be on.
+cod_watch_plulocity_agent() {
+  local waited="$PLULOCITY_PROVEN_AFTER" folder="${PLULOCITY_RESTART%/*}"
+  trap 'kill "${PLULOCITY_NAP:-}" 2>/dev/null; exit 0' TERM
+  cod_nap "$PLULOCITY_PROVEN_AFTER"
+  until ! cod_plulocity_agent_tells || cod_plulocity_agent_runs; do
+    # It may just load a map, when it can do nothing else.
+    if (( waited >= PLULOCITY_HANGS_AFTER )) && [[ ! -e "$folder/judged" ]] && cod_plulocity_can_go_back && [[ ! -e "$PLULOCITY_RESTART.runs" ]]; then
+      touch "$folder/judged"
+      cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE" || true
+      if cod_may_have_players; then
+        echo "[WARN] The new Plulocity agent has not run in ${waited} seconds, but the game does. So this goes on, and the server goes back to the last agent when it starts the next time." >&2
+      else
+        echo "[ERROR] The game has not run a frame with the new Plulocity agent in ${waited} seconds. Going back to the last one." >&2
+        touch "$folder/hangs"
+        plutainer_end_the_rest
+        exit 0
+      fi
+    fi
+    cod_nap 5
+    waited=$(( waited + 5 ))
+  done
+  touch "$folder/proven"
+  rm -rf "$PLULOCITY_GOOD_DIR.new"
+  cp -a "$PLULOCITY_AGENTS_DIR" "$PLULOCITY_GOOD_DIR.new" && rm -rf "$PLULOCITY_GOOD_DIR" \
+    && mv "$PLULOCITY_GOOD_DIR.new" "$PLULOCITY_GOOD_DIR"
 }
 
 # launch_game calls this when the game has ended. Nothing may differ for servers
@@ -1544,7 +1579,8 @@ plutainer_game_ended() {
     plutainer_start_over
   fi
   [[ ! -f "${PLULOCITY_RESTART%/*}/hangs" ]] || plutainer_start_over
-  (( lasted < PLULOCITY_PROVEN_AFTER )) || return 0
+  # However long it took: until the agent has shown that it works, it counts as one that may not.
+  [[ ! -f "${PLULOCITY_RESTART%/*}/proven" ]] || return 0
   early=$(( early + 1 ))
   if cod_plulocity_can_go_back; then
     if (( early < PLULOCITY_STARTS )); then
