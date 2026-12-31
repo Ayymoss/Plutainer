@@ -1666,8 +1666,57 @@ cod_game_left_agent_out() {
   If you put that file there, delete it to get the proxy's. If not, update the proxy."
 }
 
-# launch_game calls this when the game has ended. Nothing may differ for servers
-# without an agent from a proxy.
+# The game's own process under Wine. By a setting that only this start has, as with
+# "pid: host" there may be those of others.
+cod_game_pid() {
+  local comm pid
+  for comm in /proc/[0-9]*/comm; do
+    pid="${comm#/proc/}"; pid="${pid%/comm}"
+    [[ "$(cat "$comm" 2>/dev/null)" == plutonium-boots* ]] || continue
+    grep -qzxF "COD_HUNG_QUIT=$COD_HUNG_QUIT" "/proc/$pid/environ" 2>/dev/null || continue
+    echo "$pid"
+    return 0
+  done
+}
+
+# Runs beside Black Ops, which often stays when it was told to quit: it waits in
+# Plutonium's code for ever, answers nobody, and no log says so. But the game holds
+# its archives (.iwd) open from its start until it quits, also while it loads a map.
+# So one that had some open, has none for 15 seconds and answers nobody was
+# quitting. Silence alone never ends it.
+cod_end_hung_quit() {
+  local had="" without=0 pid files
+  while true; do
+    cod_nap 5
+    pid="$(cod_game_pid)"
+    files=""
+    [[ -z "$pid" ]] || files="$(ls -l "/proc/$pid/fd" 2>/dev/null)" || files=""
+    # No files at all: it has ended, or cannot be looked at.
+    if [[ -z "$files" ]]; then without=0
+    elif grep -qi '\.iwd$' <<< "$files"; then had=1; without=0
+    elif [[ -n "$had" ]]; then without=$(( without + 1 )); fi
+    (( without >= 4 )) || continue
+    # Whatever the setting for it is, as this is not about the container's health.
+    if PLUTAINER_HEALTHCHECK=true "$PLUTAINER_ROOT/healthcheck.sh" >/dev/null 2>&1; then without=0; continue; fi
+    echo "[WARN] The game was quitting, but hangs. Ending it." >&2
+    touch "$COD_HUNG_QUIT" || true
+    kill -KILL "$pid" 2>/dev/null || true
+    return 0
+  done
+}
+
+cod_watch_quit() {
+  unset COD_HUNG_QUIT COD_QUIT_WATCHER
+  [[ "$BASE_GAME" == t5 ]] || return 0
+  # Exists once a quit has hung. Its name is this start's own.
+  COD_HUNG_QUIT="$(mktemp -u "${TMPDIR:-/tmp}/plutainer-hung-quit.XXXXXXXXXX")"
+  export COD_HUNG_QUIT
+  cod_end_hung_quit &
+  COD_QUIT_WATCHER=$!
+}
+
+# launch_game calls this when the game has ended. Except for a quit that hung,
+# nothing may differ for servers without an agent from a proxy.
 #
 # After a start that was asked for in here, nothing outside may start the server
 # again. So if the game ends soon after one, that is done from here as well, a
@@ -1675,6 +1724,9 @@ cod_game_left_agent_out() {
 # World at War fails up to every second start under Wine, with an agent or
 # without. The exit code does not help, as Plutonium's is 0 then too.
 plutainer_game_ended() {
+  [[ -z "${COD_QUIT_WATCHER:-}" ]] || { kill "$COD_QUIT_WATCHER" && wait "$COD_QUIT_WATCHER"; } 2>/dev/null || true
+  # Then it goes on as after any other quit, also in launch_game, whose variable this is.
+  [[ ! -f "${COD_HUNG_QUIT:-}" ]] || { rc=0; set -- 0; }
   [[ -z "${PLULOCITY_LOOKOUT:-}" ]] || { kill "$PLULOCITY_LOOKOUT" && wait "$PLULOCITY_LOOKOUT"; } 2>/dev/null || true
   [[ -z "${PLULOCITY_WATCHER:-}" ]] || { kill "$PLULOCITY_WATCHER" && wait "$PLULOCITY_WATCHER"; } 2>/dev/null || true
   [[ ! -f "${PLULOCITY_LEFT_OUT:-}" ]] || cod_game_left_agent_out

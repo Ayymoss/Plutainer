@@ -44,6 +44,7 @@ run() {
     installed() { mkdir -p "$PLUTAINER_RUNTIME_DIR/gamefiles"; cp "$PLULOCITY_AGENTS_DIR/plulocity-agent.so" "$PLUTAINER_RUNTIME_DIR/gamefiles/"; sha256sum < "$PLULOCITY_AGENTS_DIR/plulocity-agent.so" | cut -d' ' -f1 > "$PLUTAINER_RUNTIME_DIR/.plulocity-agent"; }
     eval "$3"
     cod_offer_plulocity_restart
+    cod_watch_quit
     launch_game bash -c "echo \$\$ > $WORK/game; await() { for _ in {1..600}; do [ ! -e \"\$1\" ] || return 0; sleep .1; done; echo GAVE UP; }; $4"
   )
   code=$?; out="$(cat "$WORK/out") [$code]"; out="${out//$'\n'/ | }"
@@ -129,6 +130,22 @@ run "one that runs, whatever the ports"     "$as_ever"  "$proxy $quick tables no
 run "a game that takes long to start"       "$as_ever"  "$proxy $quick tables no no; echo 1 > \"\$WORK/health\""  'sleep 4; exit 3'
 if [[ -r /proc/net/tcp ]]; then
   run "an agent that listens"               "$as_ever"  "$proxy PLULOCITY_AGENT_PORT=28973; $quick"  'exec python3 -c "import socket,time; s = socket.create_server((\"\", 28973)); time.sleep(4)"'
+fi
+
+# Black Ops, which may hang when it quits. "open" has an archive open, and "shut" closes it, as when it quits
+if [[ -r /proc/self/fd ]]; then
+  t5='BASE_GAME=t5; cod_game_pid() { cat "$WORK/game"; }; cod_nap() { sleep 0.2; };'
+  open='exec 9> "$WORK/iw_00.iwd"; sleep 1;' shut='exec 9>&-;'
+  run "a quit that hangs"                   "*was quitting, but hangs. Ending it.*${as_ever/rc=\*/rc=0}"  "$t5"  "$open $shut exec sleep 60"
+  run "the same, with the health check off" "*was quitting, but hangs. Ending it.*${as_ever/rc=\*/rc=0}"  "$t5 export PLUTAINER_HEALTHCHECK=false"  "$open $shut exec sleep 60"
+  run "the same, asked for by an agent"     "*was quitting, but hangs. Ending it.*Starting again*START OVER 0 \[77\]"  "$proxy PLULOCITY_AGENT_PORT=28970; cod_plulocity_port_listens() { return 0; }; $t5"  "$open $shut touch \"\$PLULOCITY_RESTART\"; exec sleep 60"
+  run "the same, with a new agent"          "*was quitting, but hangs. Ending it.*The game ended (rc=0)*Trying it again (1 of 4)*"  "$proxy $good cod_plulocity_port_listens() { return 0; }; $t5"  "$open $shut exec sleep 60"
+  run "a quit that ends"                  "${as_ever/rc=\*/rc=0}"  "$t5"  "$open $shut exit 0"
+  run "silent, with its archives open"      "$as_ever"  "$t5"  "$open sleep 3; exit 3"
+  run "silent, and never had any open"      "$as_ever"  "$t5"  'sleep 4; exit 3'
+  run "none open, but it answers"           "$as_ever"  "$t5 echo 0 > \"\$WORK/health\""  "$open $shut sleep 3; exit 3"
+  run "none open for a moment"              "$as_ever"  "$t5"  "$open $shut sleep 0.3; $open sleep 2; exit 3"
+  run "another game that does the same"     "$as_ever"  "$t5 BASE_GAME=t6"  "$open $shut sleep 3; exit 3"
 fi
 
 "$real" 1.5  # as long as the watcher sleeps at a time

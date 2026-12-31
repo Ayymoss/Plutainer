@@ -43,6 +43,8 @@ After fixing it: `docker compose up -d` if you changed the compose file or `.env
 
 **Runtime crashes** — the game exits on its own. Plutainer waits **30 seconds**, then exits with the game's code, letting your `restart:` policy take over. That throttles a crash loop to roughly one restart per 30s instead of hammering.
 
+**Black Ops that hangs when it quits.** After `quit`, `t5mp` and `t5sp` often stay running and answer nobody, about every third time in our tests. Plutainer notices within half a minute that the game was quitting, ends it, and goes on as after any other quit. The log then says `The game was quitting, but hangs`. A server that is only slow or loads a map is not ended.
+
 **Stopping.** `docker stop` sends `SIGTERM`, and what happens depends on the game:
 
 - **Call of Duty servers** stop at once (0.2–0.3 s measured), whether running, downloading an update, holding, or waiting out a crash. They have nothing to save.

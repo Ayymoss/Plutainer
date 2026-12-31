@@ -144,6 +144,7 @@ if plutainer_flag PLUTAINER_LOG_SYMLINKS; then
 fi
 
 cod_offer_plulocity_restart
+cod_watch_quit
 cd "$COD_WORKDIR"
 
 echo "[INFO] Starting ${PLUTAINER_SERVER_NAME:-$COD_LABEL}..."
