@@ -31,6 +31,8 @@ The proxy itself is a separate container. See [Plulocity's own documentation](ht
 
 **The first start waits for the proxy**, for as long as it takes. Later ones wait up to 15 seconds, and then use the agent from last time.
 
+**With `PLULOCITY_PROXY` set, the server never runs without its agent**, as anyone could then join it past the proxy. The log says what is missing. If a setting is wrong, the container [holds](healthcheck.md) until you correct it.
+
 The startup log says what was installed:
 
 ```
@@ -67,6 +69,6 @@ The agents are open source and built by [Plulocity's pipeline](https://github.co
 
 **`Holding back a Plutonium update` in the log.** The update has a build of the game that the agent does not work with. Taking it would take the server out of your network, so Plutainer stays on the installed version. Update the proxy when there is a newer one, then restart the server. Only servers with `PLULOCITY_PROXY` do this, and not with an agent of your own.
 
-**`unsupported game binary` in the log.** This agent does not know this build of the game. People can still join the server through the proxy, but cannot be moved to it or away. Update the proxy, then restart the server.
+**`unsupported game binary` in the log.** This agent does not know this build of the game, so it stops the server. Plutainer goes back to the last agent that worked, if there is another. Otherwise the container ends after 30 seconds, and with a `restart:` policy starts again and asks the proxy for a newer agent. So update the proxy. To run the server without one until then, remove `PLULOCITY_PROXY`.
 
-**`Could not install the Plulocity agent`.** The folder belongs to another user, often root after copying files in by hand. See [permissions](volumes-and-configs.md).
+**`Could not install the Plulocity agent`.** The server does not start if there is none from before. The folder belongs to another user, often root after copying files in by hand. See [permissions](volumes-and-configs.md).

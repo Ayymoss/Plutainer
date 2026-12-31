@@ -46,7 +46,7 @@ docker run -e PLUTAINER_GAME=iw4x -e PLUTAINER_CONFIG_FILE=server.cfg \
   -p 28960:28960/udp plutainer
 ```
 
-There are no automated tests or linters, except `tools/test-game-end.sh` for what happens when a CoD server's game ends. Run it after changing `launch_game` or anything about Plulocity's agent. The CI pipeline (`.github/workflows/docker-publish.yml`) builds and pushes to `ghcr.io` on pushes to `main` and on releases.
+There are no automated tests or linters, except `tools/test-game-end.sh` for what happens when a CoD server's game ends, or has no agent of Plulocity's to start with. Run it after changing `launch_game` or anything about Plulocity's agent. The CI pipeline (`.github/workflows/docker-publish.yml`) builds and pushes to `ghcr.io` on pushes to `main` and on releases.
 
 ## Tags
 
@@ -72,7 +72,7 @@ Seed configs are a single `COPY seed-configs/`; the files are vendored (see belo
 
 ## Plulocity agents
 
-The image carries none. Plulocity's proxy hands a server its agent at every start, so a new one needs no release here. **Only when `PLULOCITY_PROXY` is set**, `cod_receive_plulocity_agent` in `lib/cod.sh` runs `receive-agent.py`, which speaks the agents' protocol (TLS and Protobuf, `src/contract/link.proto` in Plulocity) with the proxy at `PLULOCITY_AGENT_PORT` until the game takes that port over, and keeps what it gets in `runtime/.plulocity`. That is before the update step, because the `BUILDS` that comes along decides whether a Plutonium update is held back. With an agent for this game from an earlier start it waits 15 seconds, otherwise for as long as it takes. After the update step `cod_sync_plulocity_agent` installs it, or removes it when that is not set. Keep it opt-in: it is native code tied to exact game builds. The checksum of what was installed is in `runtime/.plulocity-agent`; a file without that checksum is the user's and is never replaced or removed. Two games need more than the file: CoD4x gets `+loadPlugin` (its launch hook), IW4x a `WINEDLLOVERRIDES` entry.
+The image carries none. Plulocity's proxy hands a server its agent at every start, so a new one needs no release here. **Only when `PLULOCITY_PROXY` is set**, `cod_receive_plulocity_agent` in `lib/cod.sh` runs `receive-agent.py`, which speaks the agents' protocol (TLS and Protobuf, `src/contract/link.proto` in Plulocity) with the proxy at `PLULOCITY_AGENT_PORT` until the game takes that port over, and keeps what it gets in `runtime/.plulocity`. That is before the update step, because the `BUILDS` that comes along decides whether a Plutonium update is held back. With an agent for this game from an earlier start it waits 15 seconds, otherwise for as long as it takes. A server with that set never runs without an agent: what only its owner can put right holds, what may pass is tried again every 30 seconds, and an agent that cannot work ends the game itself and leaves `$PLULOCITY_RESTART.refused` (see `plutainer_game_ended`). After the update step `cod_sync_plulocity_agent` installs it, or removes it when that is not set. Keep it opt-in: it is native code tied to exact game builds. The checksum of what was installed is in `runtime/.plulocity-agent`; a file without that checksum is the user's and is never replaced or removed. Two games need more than the file: CoD4x gets `+loadPlugin` (its launch hook), IW4x a `WINEDLLOVERRIDES` entry.
 
 ## IW4MAdmin's scripts
 

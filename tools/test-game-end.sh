@@ -1,7 +1,7 @@
 #!/bin/bash
 #
 # What happens when a Call of Duty server's game ends, with and without an agent
-# of Plulocity's. Runs the real functions, with a script in the game's place and
+# of Plulocity's, and when there is none to start it with. Runs the real functions, with a script in the game's place and
 # without containers. In the image, or anywhere with bash 5 and GNU tools:
 #
 #   docker run --rm -v "$PWD:/repo:ro" --entrypoint bash ghcr.io/ayymoss/plutainer:latest /repo/tools/test-game-end.sh
@@ -75,6 +75,31 @@ run "started again, and it ends early"      "*Trying again (2 of 4)*START OVER 2
 run "but not for ever"                      "$as_ever"  "$proxy _PLUTAINER_STARTED_OVER=4"  'exit 3'
 run "one that failed is not taken again"    "*staying on version old*$as_ever"  "$proxy $good cod_plulocity_sum \"\$PLULOCITY_AGENTS_DIR\" > \"\$PLULOCITY_FAILED_FILE\"; cod_choose_plulocity_agent; installed; [[ \$(cat \"\$PLULOCITY_AGENTS_DIR/VERSION\") == old ]]"  'exit 3'
 run "no room for a copy of the last one"    "*could not bring back*Trying it again (1 of 4)*"  "$proxy $good cod_plulocity_sum \"\$PLULOCITY_AGENTS_DIR\" > \"\$PLULOCITY_FAILED_FILE\"; cp() { return 1; }; cod_choose_plulocity_agent; [[ \$(cat \"\$PLULOCITY_AGENTS_DIR/VERSION\") == new ]]"  'exit 3'
+refuses='echo -n "too new" > "$PLULOCITY_RESTART.refused"; exit 1'
+run "a new agent that cannot work"          "*agent cannot work in it: too new | *Going back to the last one. | sleep 5 | START OVER 0 \[77\]"  "$proxy $good"  "$refuses"
+run "nor can the last one"                  "*agent cannot work in it: too new | $as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLULOCITY_AGENTS_DIR\" old; installed; $good echo x > \"\$PLULOCITY_FAILED_FILE\"; _PLUTAINER_STARTED_OVER=0; trap '[[ ! -e \"\$PLULOCITY_FAILED_FILE\" && ! -e \"\$PLULOCITY_GOOD_DIR\" ]] || echo LEFT BEHIND' EXIT"  "$refuses"
+run "the first agent, and it cannot work"   "*agent cannot work in it: too new | $as_ever"  "$proxy"  "$refuses"
+run "going back does not help"              "*agent cannot work in it: too new | $as_ever"  "$proxy $good cod_plulocity_sum \"\$PLULOCITY_AGENTS_DIR\" > \"\$PLULOCITY_FAILED_FILE\""  "$refuses"
+
+# What comes before the game. hands TIMES RC: the proxy hands an agent over at that try, and before that receive-agent.py ends with RC
+receive='hold_indefinitely() { echo "HOLD $1"; exit 78; }; tries=0
+hands() { local at=$1 rc=$2; eval "python3() { tries=\$((tries + 1)); (( tries == $at )) || return $rc; agent \"\$PLULOCITY_AGENTS_DIR\" new; }"; }
+export PLULOCITY_PROXY=a.b PLULOCITY_AGENT_PORT=28970; hands 1 1;'
+steps='cod_receive_plulocity_agent; cod_sync_plulocity_agent;'
+held='*HOLD \[ERROR\]*'
+run "without Plulocity: nothing is asked"   "$as_ever"  "$receive unset PLULOCITY_PROXY PLULOCITY_AGENT_PORT; $steps"  'exit 3'
+run "without Plulocity: a port alone"       "$as_ever"  "$receive unset PLULOCITY_PROXY; $steps"  'exit 3'
+run "an agent from the proxy"               "*Plulocity agent new: runtime/*$as_ever"  "$receive $steps"  'exit 3'
+run "the proxy is away, but was here"       "*using the one from an earlier start*Plulocity agent new: runtime/*$as_ever"  "$proxy $receive hands 0 1; $steps"  'exit 3'
+run "none yet, as the port is taken"        "*Trying again in 30 seconds. | sleep 30 | *Trying again in 30 seconds. | sleep 30 | *Plulocity agent new: runtime/*$as_ever"  "$receive hands 3 2; $steps"  'exit 3'
+run "a line that is cut short"              "${held}cut short*\[78\]"  "$proxy $receive hands 0 3; $steps"  'echo RUNS'
+for port in "''" 0 70000 x; do
+  run "no port: $port"                      "${held}is not a port*\[78\]"  "$receive PLULOCITY_AGENT_PORT=$port; $steps"  'echo RUNS'
+done
+run "a game that has no agent"              "${held}has no agent*\[78\]"  "$receive COD_ENGINE=other; $steps"  'echo RUNS'
+run "it cannot be installed"                "${held}Could not install*\[78\]"  "$receive cp() { return 1; }; $steps"  'echo RUNS'
+run "a newer one cannot be installed"       "*from an earlier start stays*$as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLULOCITY_AGENTS_DIR\" old; installed; $receive cp() { return 1; }; $steps"  'exit 3'
+run "the user's own, and nothing is asked"  "*using your own*$as_ever"  "$receive agent \"\$PLUTAINER_RUNTIME_DIR/gamefiles\" own; hands 0 3; $steps"  'exit 3'
 
 "$real" 1.5  # as long as the watcher sleeps at a time
 while read -r pid; do

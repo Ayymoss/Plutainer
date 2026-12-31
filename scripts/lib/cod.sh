@@ -1394,6 +1394,16 @@ cod_plulocity_agent_path() {
   esac
 }
 
+# A server with PLULOCITY_PROXY never runs without an agent: that is what turns
+# away everyone who does not come through the proxy. Nothing in here can put
+# these reasons right, so it holds. An agent that cannot work ends the game
+# itself, see plutainer_game_ended.
+cod_hold_without_plulocity_agent() {
+  hold_indefinitely "[ERROR] $1
+  The server does not start without Plulocity's agent, as anyone could join it past the proxy.
+  To run it alone, remove PLULOCITY_PROXY."
+}
+
 # Gets the agent from the proxy. Before the update step, which needs to know what
 # builds it works with. With none from an earlier start, it waits for as long as
 # it takes: this server is only reachable through the proxy, and the game would
@@ -1404,15 +1414,10 @@ cod_receive_plulocity_agent() {
       || echo "[WARN] PLULOCITY_SECRET is no longer used. Set PLULOCITY_PROXY to the line that the proxy's command \"agents\" shows." >&2
     return 0
   fi
-  # Waiting for one that does not exist would keep the server down forever.
-  if [[ -z "$(cod_plulocity_agent_path)" ]]; then
-    echo "[WARN] Plulocity has no agent for ${COD_LABEL}; the server runs without it." >&2
-    return 0
-  fi
-  if [[ ! "${PLULOCITY_AGENT_PORT:-}" =~ ^[0-9]+$ ]]; then
-    echo "[WARN] PLULOCITY_PROXY is set but PLULOCITY_AGENT_PORT is not a port, so the proxy cannot reach this server." >&2
-    return 0
-  fi
+  [[ -n "$(cod_plulocity_agent_path)" ]] \
+    || cod_hold_without_plulocity_agent "Plulocity has no agent for ${COD_LABEL}."
+  [[ "${PLULOCITY_AGENT_PORT:-}" =~ ^0*[1-9][0-9]{0,4}$ ]] && (( 10#$PLULOCITY_AGENT_PORT < 65536 )) \
+    || cod_hold_without_plulocity_agent "PLULOCITY_PROXY is set but PLULOCITY_AGENT_PORT is not a port. Set it to the one that the proxy has for this server."
   cod_plulocity_agent_is_users && return 0
 
   local patience=0 rc=0
@@ -1422,9 +1427,18 @@ cod_receive_plulocity_agent() {
   else
     echo "[INFO] Plulocity agent: waiting for the proxy to hand it over. The server starts once it has..."
   fi
-  python3 /home/plutainer/.plutainer/receive-agent.py \
-    "$PLULOCITY_AGENT_PORT" "$GAME_NAME" "$PLULOCITY_AGENTS_DIR" "$patience" || rc=$?
-  if (( rc != 0 )) && cod_plulocity_has_agent; then
+  while true; do
+    rc=0
+    python3 /home/plutainer/.plutainer/receive-agent.py \
+      "$PLULOCITY_AGENT_PORT" "$GAME_NAME" "$PLULOCITY_AGENTS_DIR" "$patience" || rc=$?
+    (( rc != 3 )) || cod_hold_without_plulocity_agent \
+      "PLULOCITY_PROXY is cut short. Put the line in there that the proxy's command \"agents\" shows."
+    ! cod_plulocity_has_agent || break
+    # Such as a port that is taken, or a full disk. That may pass.
+    echo "[WARN] Plulocity agent: there is none yet, and the server does not start without. Trying again in 30 seconds." >&2
+    sleep 30
+  done
+  if (( rc != 0 )); then
     echo "[WARN] Plulocity agent: the proxy did not hand one over; using the one from an earlier start." >&2
   fi
   cod_choose_plulocity_agent
@@ -1580,6 +1594,21 @@ plutainer_game_ended() {
     plutainer_start_over
   fi
   [[ ! -f "${PLULOCITY_RESTART%/*}/hangs" ]] || plutainer_start_over
+  # The agent ended it, with the reason in this file, as BOIII shows nothing that
+  # early. That is not a crash, so another try with the same one is no use.
+  if [[ -f "$PLULOCITY_RESTART.refused" ]]; then
+    echo "[ERROR] The game ended, as Plulocity's agent cannot work in it: $(head -c 500 "$PLULOCITY_RESTART.refused" | tr -d '\000-\037')" >&2
+    if cod_plulocity_can_go_back && [[ "$(cat "$PLULOCITY_FAILED_FILE" 2>/dev/null)" != "$(cod_plulocity_sum "$PLULOCITY_AGENTS_DIR")" ]] \
+      && cod_plulocity_sum "$PLULOCITY_AGENTS_DIR" > "$PLULOCITY_FAILED_FILE"; then
+      echo "[WARN] Plulocity agent: that was a new one. Going back to the last one." >&2
+      sleep 5
+      plutainer_start_over
+    fi
+    # Nor can the last one, so it is the game that is new. Each start asks the
+    # proxy for a newer agent, and the game for an update.
+    cod_plulocity_can_go_back || rm -rf "$PLULOCITY_FAILED_FILE" "$PLULOCITY_GOOD_DIR" || true
+    return 0
+  fi
   # However long it took: until the agent has shown that it works, it counts as one that may not.
   [[ ! -f "${PLULOCITY_RESTART%/*}/proven" ]] || return 0
   early=$(( early + 1 ))
@@ -1651,8 +1680,7 @@ cod_plulocity_agent_is_users() {
   [[ ! -f "$record" || "$(sha256sum < "$dest" | cut -d' ' -f1)" != "$(< "$record")" ]]
 }
 
-# Installs, updates or removes the agent. Never holds: without it the server
-# still runs, only not behind the proxy.
+# Installs, updates or removes the agent.
 #
 # The checksum of what was installed is kept, and only a file that still has it
 # is replaced or removed. Anything else was put there by the user.
@@ -1679,15 +1707,17 @@ cod_sync_plulocity_agent() {
     echo "[INFO] Plulocity agent: using your own runtime/$rel. Delete it to get the proxy's."
     return 0
   fi
-  if ! cod_plulocity_has_agent; then
-    echo "[WARN] There is no Plulocity agent for ${GAME_NAME}; the server runs without it." >&2
-    return 0
-  fi
+  cod_plulocity_has_agent || cod_hold_without_plulocity_agent "There is no Plulocity agent for ${GAME_NAME}."
 
   shipped="$(sha256sum < "$src" | cut -d' ' -f1)"
   if [[ "$present" != "$shipped" ]]; then
-    { mkdir -p "$(dirname "$dest")" && cp -f "$src" "$dest"; } \
-      || { echo "[WARN] Could not install the Plulocity agent as $dest." >&2; return 0; }
+    # In one go, as the game would leave out half a file and run without.
+    if ! { mkdir -p "$(dirname "$dest")" && cp -f "$src" "$dest.new" && mv -f "$dest.new" "$dest"; }; then
+      rm -f "$dest.new" || true
+      [[ -n "$present" ]] || cod_hold_without_plulocity_agent "Could not install the Plulocity agent as $dest. Check who owns the folder, and that there is room."
+      echo "[WARN] Could not install the Plulocity agent as $dest. The one from an earlier start stays." >&2
+      return 0
+    fi
   fi
   echo "$shipped" > "$record" || true
   echo "[INFO] Plulocity agent $(cat "$PLULOCITY_AGENTS_DIR/VERSION" 2>/dev/null || true): runtime/$rel"

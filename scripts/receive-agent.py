@@ -8,7 +8,7 @@ PLULOCITY_PROXY is a line that the proxy shows: "fingerprint.secret", and anothe
 changed. The proxy is known by its certificate's fingerprint alone, and is only then told the secret.
 
 FOLDER is replaced once all files are there. PATIENCE is in seconds, or 0 to wait for as long as it takes.
-Exits with 0 if it has the agent, 1 if nobody came, and 2 if it cannot listen.
+Exits with 0 if it has the agent, 1 if nobody came, 2 if it cannot listen, and 3 if PLULOCITY_PROXY is not such a line.
 """
 import base64, collections, hashlib, os, re, shutil, socket, ssl, struct, sys, threading, time
 
@@ -166,8 +166,8 @@ class Receiver:
 
 def main():
     port, game, folder, patience = int(sys.argv[1]), sys.argv[2], sys.argv[3], float(sys.argv[4])
-    keys = dict(key.split(".", 1) for key in re.split(r"[\s,]+", os.environ.get("PLULOCITY_PROXY", "")) if "." in key)
-    if not keys: say("PLULOCITY_PROXY is cut short. Put the line in there that the proxy's command \"agents\" shows", "WARN"); return 2
+    keys = dict(key.split(".", 1) for key in re.split(r"[\s,]+", os.environ.get("PLULOCITY_PROXY", "")) if key.find(".") == 43 and len(key) > 43 + 16)  # as agents read it
+    if not keys: return 3
     try: door = socket.create_server(("0.0.0.0", port), backlog=64)
     except OSError as e: say(f"cannot listen on port {port}: {e}", "WARN"); return 2
     receiver = Receiver(keys, game, folder); threading.Thread(target=receiver.listen, args=(door,), daemon=True).start(); began = time.monotonic()
