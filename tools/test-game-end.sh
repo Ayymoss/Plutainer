@@ -38,6 +38,8 @@ run() {
     plutainer_start_over() { echo "START OVER ${1:-0}"; exit 77; }
     plutainer_end_the_rest() { echo "END THE REST"; kill -KILL "$(cat "$WORK/game")"; }
     cod_can_start_over() { true; }
+    eval "real_$(declare -f cod_is_whole_library)"; cod_is_whole_library() { true; }  # what stands for agents in here is text
+    PLULOCITY_AGENT_PORT=28970
     agent() { mkdir -p "$1"; echo "$2 ${3-plulocity tells that it runs}" > "$1/plulocity-agent.so"; echo cod2 > "$1/GAME"; echo "$2" > "$1/VERSION"; }
     installed() { mkdir -p "$PLUTAINER_RUNTIME_DIR/gamefiles"; cp "$PLULOCITY_AGENTS_DIR/plulocity-agent.so" "$PLUTAINER_RUNTIME_DIR/gamefiles/"; sha256sum < "$PLULOCITY_AGENTS_DIR/plulocity-agent.so" | cut -d' ' -f1 > "$PLUTAINER_RUNTIME_DIR/.plulocity-agent"; }
     eval "$3"
@@ -88,7 +90,7 @@ export PLULOCITY_PROXY=a.b PLULOCITY_AGENT_PORT=28970; hands 1 1;'
 steps='cod_receive_plulocity_agent; cod_sync_plulocity_agent;'
 held='*HOLD \[ERROR\]*'
 run "without Plulocity: nothing is asked"   "$as_ever"  "$receive unset PLULOCITY_PROXY PLULOCITY_AGENT_PORT; $steps"  'exit 3'
-run "without Plulocity: a port alone"       "$as_ever"  "$receive unset PLULOCITY_PROXY; $steps"  'exit 3'
+run "a port, and an empty line"             "${held}PLULOCITY_PROXY is empty*\[78\]"  "$receive PLULOCITY_PROXY=; $steps"  'echo RUNS'
 run "an agent from the proxy"               "*Plulocity agent new: runtime/*$as_ever"  "$receive $steps"  'exit 3'
 run "the proxy is away, but was here"       "*using the one from an earlier start*Plulocity agent new: runtime/*$as_ever"  "$proxy $receive hands 0 1; $steps"  'exit 3'
 run "none yet, as the port is taken"        "*Trying again in 30 seconds. | sleep 30 | *Trying again in 30 seconds. | sleep 30 | *Plulocity agent new: runtime/*$as_ever"  "$receive hands 3 2; $steps"  'exit 3'
@@ -100,6 +102,19 @@ run "a game that has no agent"              "${held}has no agent*\[78\]"  "$rece
 run "it cannot be installed"                "${held}Could not install*\[78\]"  "$receive cp() { return 1; }; $steps"  'echo RUNS'
 run "a newer one cannot be installed"       "*from an earlier start stays*$as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLULOCITY_AGENTS_DIR\" old; installed; $receive cp() { return 1; }; $steps"  'exit 3'
 run "the user's own, and nothing is asked"  "*using your own*$as_ever"  "$receive agent \"\$PLUTAINER_RUNTIME_DIR/gamefiles\" own; hands 0 3; $steps"  'exit 3'
+
+broken='real_cod_is_whole_library "$PLUTAINER_RUNTIME_DIR/gamefiles/plulocity-agent.so" && echo WHOLE; cod_is_whole_library() { real_cod_is_whole_library "$@"; };'
+run "half a file in the agent's place"      "*is no library*Plulocity agent new: runtime/*$as_ever"  "$receive mkdir -p \"\$PLUTAINER_RUNTIME_DIR/gamefiles\"; head -c 5000 /bin/bash > \"\$PLUTAINER_RUNTIME_DIR/gamefiles/plulocity-agent.so\"; $broken $steps"  'exit 3'
+run "the user's own, and all of it"         "WHOLE*using your own*$as_ever"  "$receive mkdir -p \"\$PLUTAINER_RUNTIME_DIR/gamefiles\"; cat /bin/bash > \"\$PLUTAINER_RUNTIME_DIR/gamefiles/plulocity-agent.so\"; $broken $steps"  'exit 3'
+quick="cod_nap() { sleep 0.2; };"
+run "the game leaves the agent out"         "*has not loaded runtime/gamefiles/plulocity-agent.so*END THE REST*cannot work in it*$as_ever"  "$proxy $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
+run "the same, and there is a last one"     "*has not loaded*END THE REST*Going back to the last one*START OVER 0 \[77\]"  "$proxy $good $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
+run "the same, with the user's own"         "*has not loaded*END THE REST*$as_ever"  "PLULOCITY_PROXY=a.b; agent \"\$PLUTAINER_RUNTIME_DIR/gamefiles\" own; $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
+run "the same, under another init"          "*has not loaded*$as_ever"  "$proxy cod_can_start_over() { false; }; $quick echo 0 > \"\$WORK/health\""  'exec sleep 60'
+run "a game that takes long to start"       "$as_ever"  "$proxy $quick"  'sleep 4; exit 3'
+if [[ -r /proc/net/tcp ]]; then
+  run "an agent that listens"               "$as_ever"  "$proxy PLULOCITY_AGENT_PORT=28973; $quick echo 0 > \"\$WORK/health\""  'exec python3 -c "import socket,time; s = socket.create_server((\"\", 28973)); time.sleep(4)"'
+fi
 
 "$real" 1.5  # as long as the watcher sleeps at a time
 while read -r pid; do

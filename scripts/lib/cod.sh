@@ -1401,7 +1401,7 @@ cod_plulocity_agent_path() {
 cod_hold_without_plulocity_agent() {
   hold_indefinitely "[ERROR] $1
   The server does not start without Plulocity's agent, as anyone could join it past the proxy.
-  To run it alone, remove PLULOCITY_PROXY."
+  To run it alone, remove PLULOCITY_PROXY and PLULOCITY_AGENT_PORT."
 }
 
 # Gets the agent from the proxy. Before the update step, which needs to know what
@@ -1412,6 +1412,9 @@ cod_receive_plulocity_agent() {
   if [[ -z "${PLULOCITY_PROXY:-}" ]]; then
     [[ -z "${PLULOCITY_SECRET:-}" ]] \
       || echo "[WARN] PLULOCITY_SECRET is no longer used. Set PLULOCITY_PROXY to the line that the proxy's command \"agents\" shows." >&2
+    # Such as a compose file that takes the line from an .env that is not there.
+    [[ -z "${PLULOCITY_AGENT_PORT:-}" ]] \
+      || cod_hold_without_plulocity_agent "PLULOCITY_AGENT_PORT is set but PLULOCITY_PROXY is empty. Put the line in there that the proxy's command \"agents\" shows."
     return 0
   fi
   [[ -n "$(cod_plulocity_agent_path)" ]] \
@@ -1495,12 +1498,20 @@ cod_can_start_over() {
   [[ "$PPID" == 1 && "$(cat /proc/1/comm 2>/dev/null)" == catatonit ]]
 }
 
+# What runs beside the game, if it belongs behind the proxy.
+cod_offer_plulocity_restart() {
+  unset PLULOCITY_RESTART PLULOCITY_LOOKOUT
+  [[ -n "${PLULOCITY_PROXY:-}" ]] || return 0
+  cod_prepare_plulocity_restart
+  cod_look_for_plulocity_agent &
+  PLULOCITY_LOOKOUT=$!
+}
+
 # Whether the game can be started again with another agent, for the agent to know.
 # Only with one that came from the proxy.
-cod_offer_plulocity_restart() {
+cod_prepare_plulocity_restart() {
   local folder
-  unset PLULOCITY_RESTART
-  [[ -n "${PLULOCITY_PROXY:-}" ]] && cod_plulocity_has_agent && ! cod_plulocity_agent_is_users || return 0
+  cod_plulocity_has_agent && ! cod_plulocity_agent_is_users || return 0
   if ! cod_can_start_over; then
     echo "[INFO] Plulocity agent: this server is not restarted for newer agents, as Plutainer's own init is not the container's first process. Leave out \"init: true\" and \"pid:\" to have that."
     return 0
@@ -1545,6 +1556,38 @@ cod_nap() {
   while (( SECONDS < until )); do sleep 1; done
 }
 
+# Runs beside the game, also with the user's own agent. Nothing tells if the game
+# leaves the file out, such as one for another game: then it just runs, open to
+# anyone. An agent listens for the proxy as soon as it is in, which is before
+# the first map or soon after. So a game that answers for a minute and a half,
+# while nobody listens there, has none.
+cod_look_for_plulocity_agent() {
+  local without=0 port text
+  printf -v port ':%04X' "$(( 10#$PLULOCITY_AGENT_PORT ))"
+  while (( without < 9 )); do
+    cod_nap 10
+    ! awk -v port="$port" '$4 == "0A" && substr($2, length($2) - 4) == port { found = 1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null || return 0
+    # Whatever the setting for it is, as this is not about the container's health.
+    if PLUTAINER_HEALTHCHECK=true "$PLUTAINER_ROOT/healthcheck.sh" >/dev/null 2>&1; then without=$(( without + 1 )); else without=0; fi
+  done
+  text="the game runs, but has not loaded runtime/$(cod_plulocity_agent_path). If you put that file there, delete it to get the proxy's"
+  echo "[ERROR] The server stops, as anyone could join it past the proxy: ${text}." >&2
+  [[ -z "${PLULOCITY_RESTART:-}" ]] || printf '%s' "$text" > "$PLULOCITY_RESTART.refused" || true
+  cod_end_the_game
+}
+
+# With another init in front of ours, only what the script itself has started.
+# launch_game then ends the container, and that the rest.
+cod_end_the_game() {
+  local stat pid script
+  if cod_can_start_over; then plutainer_end_the_rest; return 0; fi
+  script="$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$BASHPID/status")"
+  for stat in /proc/[0-9]*/status; do
+    pid="${stat#/proc/}"; pid="${pid%/status}"
+    [[ "$pid" == "$BASHPID" || "$(sed -n 's/^PPid:[[:space:]]*//p' "$stat" 2>/dev/null)" != "$script" ]] || kill -KILL "$pid" 2>/dev/null || true
+  done
+}
+
 # Runs beside the game. Keeps an agent that works, and goes back from a new one
 # with which the game never ran a frame. That ends the game, as a game that hangs
 # does not end by itself, but never one that people may be on.
@@ -1585,6 +1628,7 @@ cod_watch_plulocity_agent() {
 # World at War fails up to every second start under Wine, with an agent or
 # without. The exit code does not help, as Plutonium's is 0 then too.
 plutainer_game_ended() {
+  [[ -z "${PLULOCITY_LOOKOUT:-}" ]] || { kill "$PLULOCITY_LOOKOUT" && wait "$PLULOCITY_LOOKOUT"; } 2>/dev/null || true
   [[ -n "${PLULOCITY_RESTART:-}" ]] || return 0
   # First, or it takes the game for one that hangs.
   { kill "$PLULOCITY_WATCHER" && wait "$PLULOCITY_WATCHER"; } 2>/dev/null || true
@@ -1672,12 +1716,31 @@ cod_plulocity_knows() {
   grep -qiE "^need ${GAME_NAME} plutonium ${2//./\\.} ${3}\$" "$1"
 }
 
-# A file in the agent's place that Plutainer did not put there.
+# Whether a library has all that it says it has. One that was cut off while it was
+# copied does not, nor does anything else that no game can load.
+cod_is_whole_library() {
+  command python3 -I - "$1" <<'PY' 2>/dev/null
+import struct, sys
+data = open(sys.argv[1], "rb").read()
+if data[:4] == b"\x7fELF":
+    wide = data[4] == 2
+    start, = struct.unpack_from("<Q" if wide else "<I", data, 0x28 if wide else 0x20); size, count = struct.unpack_from("<HH", data, 0x3A if wide else 0x2E)
+    ends = [start + size * count]
+elif data[:2] == b"MZ":
+    at, = struct.unpack_from("<I", data, 0x3C); count, = struct.unpack_from("<H", data, at + 6); size, = struct.unpack_from("<H", data, at + 20)
+    ends = [sum(struct.unpack_from("<II", data, at + 24 + size + 40 * i + 16)) for i in range(count)] if data[at:at + 4] == b"PE\0\0" else []
+else: ends = []
+sys.exit(not ends or max(ends) > len(data))
+PY
+}
+
+# A file in the agent's place that Plutainer did not put there. A broken one is
+# nobody's: the game would leave it out and run without.
 cod_plulocity_agent_is_users() {
   local dest record="$PLUTAINER_RUNTIME_DIR/.plulocity-agent"
   dest="$PLUTAINER_RUNTIME_DIR/$(cod_plulocity_agent_path)"
   [[ -f "$dest" ]] || return 1
-  [[ ! -f "$record" || "$(sha256sum < "$dest" | cut -d' ' -f1)" != "$(< "$record")" ]]
+  [[ ! -f "$record" || "$(sha256sum < "$dest" | cut -d' ' -f1)" != "$(< "$record")" ]] && cod_is_whole_library "$dest"
 }
 
 # Installs, updates or removes the agent.
@@ -1703,7 +1766,10 @@ cod_sync_plulocity_agent() {
     return 0
   fi
 
-  if [[ -n "$present" && "$present" != "$installed" ]] && ! cmp -s "$src" "$dest"; then
+  if [[ -n "$present" && "$present" != "$installed" ]] && ! cod_is_whole_library "$dest"; then
+    echo "[WARN] Plulocity agent: runtime/$rel is no library, or not all of one. It is replaced." >&2
+    present="broken"
+  elif [[ -n "$present" && "$present" != "$installed" ]] && ! cmp -s "$src" "$dest"; then
     echo "[INFO] Plulocity agent: using your own runtime/$rel. Delete it to get the proxy's."
     return 0
   fi
@@ -1714,7 +1780,7 @@ cod_sync_plulocity_agent() {
     # In one go, as the game would leave out half a file and run without.
     if ! { mkdir -p "$(dirname "$dest")" && cp -f "$src" "$dest.new" && mv -f "$dest.new" "$dest"; }; then
       rm -f "$dest.new" || true
-      [[ -n "$present" ]] || cod_hold_without_plulocity_agent "Could not install the Plulocity agent as $dest. Check who owns the folder, and that there is room."
+      [[ -n "$present" && "$present" != broken ]] || cod_hold_without_plulocity_agent "Could not install the Plulocity agent as $dest. Check who owns the folder, and that there is room."
       echo "[WARN] Could not install the Plulocity agent as $dest. The one from an earlier start stays." >&2
       return 0
     fi
