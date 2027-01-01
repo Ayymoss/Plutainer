@@ -140,6 +140,8 @@ if [[ -r /proc/self/fd ]]; then
   run "the same, with the health check off" "*was quitting, but hangs. Ending it.*${as_ever/rc=\*/rc=0}"  "$t5 export PLUTAINER_HEALTHCHECK=false"  "$open $shut exec sleep 60"
   run "the same, asked for by an agent"     "*was quitting, but hangs. Ending it.*Starting again*START OVER 0 \[77\]"  "$proxy PLULOCITY_AGENT_PORT=28970; cod_plulocity_port_listens() { return 0; }; $t5"  "$open $shut touch \"\$PLULOCITY_RESTART\"; exec sleep 60"
   run "the same, with a new agent"          "*was quitting, but hangs. Ending it.*The game ended (rc=0)*Trying it again (1 of 4)*"  "$proxy $good cod_plulocity_port_listens() { return 0; }; $t5"  "$open $shut exec sleep 60"
+  # Real pauses, as the time between two looks is what matters here
+  run "told to quit as it starts"           "*was quitting, but hangs. Ending it.*${as_ever/rc=\*/rc=0}"  "$t5 cod_nap() { real_cod_nap \"\$1\"; };"  "exec 9> \"\$WORK/iw_00.iwd\"; sleep 0.8; $shut exec sleep 60"
   run "a quit that ends"                  "${as_ever/rc=\*/rc=0}"  "$t5"  "$open $shut exit 0"
   run "silent, with its archives open"      "$as_ever"  "$t5"  "$open sleep 3; exit 3"
   run "silent, and never had any open"      "$as_ever"  "$t5"  'sleep 4; exit 3'

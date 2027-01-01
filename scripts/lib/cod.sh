@@ -1685,9 +1685,11 @@ cod_game_pid() {
 # So one that had some open, has none for 15 seconds and answers nobody was
 # quitting. Silence alone never ends it.
 cod_end_hung_quit() {
-  local had="" without=0 pid files
+  local had="" without=0 pid files started=$SECONDS
   while true; do
-    cod_nap 5
+    # Often until it had some open: one told to quit as it starts may have them
+    # open for less than a second, and hang after that as well.
+    if [[ -z "$had" ]] && (( SECONDS - started < 300 )); then sleep 0.2; else cod_nap 5; fi
     pid="$(cod_game_pid)"
     files=""
     [[ -z "$pid" ]] || files="$(ls -l "/proc/$pid/fd" 2>/dev/null)" || files=""
