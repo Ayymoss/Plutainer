@@ -1,7 +1,8 @@
 # One service block per supported game. Delete what you don't want.
 #
-# Every block is complete and independent — copy one into your own compose file
-# and it works, provided the gamefiles path and port are right.
+# Every block is complete: copy it below `services:` in your own compose file,
+# correct the gamefiles path, and put the ${...} values in .env (env.example).
+# Make each app folder first, writable for user 1000. See README.md here.
 #
 # Ports here are the per-game defaults where possible; where two servers would
 # collide, the second is offset. One port per server.
@@ -40,8 +41,8 @@ services:
       PLUTO_SERVER_KEY: ${T4ZM_KEY}
 
   # T5 — Black Ops. Multiplayer.
-  # NOTE: T5 needs a *valid* Plutonium key. A placeholder key leaves it stuck
-  # in a map-rotation loop forever. See docs/games.md#t5-black-ops.
+  # T5 needs a *valid* Plutonium key, or it never loads a map. See
+  # docs/games.md#t5-black-ops.
   t5mp-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: t5mp-1
@@ -70,8 +71,8 @@ services:
       PLUTAINER_CONFIG_FILE: dedicated_sp.cfg
       PLUTAINER_PORT: "28963"
       PLUTO_SERVER_KEY: ${T5ZM_KEY}
-      # Put mods in ./t5zm-1/mods/ and name one, e.g.:
-      # PLUTAINER_MOD: mods/Stairway_to_hell_bo1
+      # Put mods in ./t5zm-1/mods/ and name one:
+      # PLUTAINER_MOD: mods/my_mod
 
   # T6 — Black Ops II. Multiplayer.
   t6mp-1:
@@ -126,9 +127,8 @@ services:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: iw4x-1
     restart: unless-stopped
-    # Optional: cap that first-start conversion so it can't starve other
-    # services on a shared host. It takes longer (about 75 s on 4 cores), but it
-    # doesn't lower the memory peak. Idle servers use far less than this.
+    # Optional: keeps that conversion from taking every core. It takes longer
+    # then, and needs the same memory.
     # cpus: "4"
     ports:
       - "28964:28964/udp"
@@ -143,8 +143,8 @@ services:
       PLUTAINER_PORT: "28964"
 
   # -------------------------------------------------------------- Black Ops III
-  # Ezz BOIII. No server key. Workshop maps live in usermaps/ inside the
-  # gamefiles mount and are picked up from there.
+  # Ezz BOIII. No server key. Workshop maps go in usermaps/, in the gamefiles
+  # mount or in ./boiii-zm-1/.
   boiii-zm-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: boiii-zm-1
@@ -159,8 +159,7 @@ services:
       PLUTAINER_PORT: "27017"
       # On Black Ops III, PLUTAINER_MOD is a Steam Workshop ID:
       # PLUTAINER_MOD: "2833912385"
-      # Stops Plutainer re-fetching boiii.exe AND stops BOIII's own in-game
-      # updater, which is what you want if you run a build of your own:
+      # Turns off all updates, for a boiii.exe of your own:
       # PLUTAINER_AUTO_UPDATE: "false"
 
   # -------------------------------------------------------------------- CoD4x
@@ -233,7 +232,10 @@ services:
 
   # ------------------------------------------------------------- SteamCMD
   # These install themselves. No gamefiles mount, no Steam login, no key.
-  # Budget the disk: CS2 ~67 GB, 7DTD ~17 GB, L4D2 ~9 GB, HL2:DM ~6 GB.
+  # Disk: CS2 ~67 GB, 7DTD ~17 GB, L4D2 ~9 GB, HL2:DM ~6 GB, Sandstorm ~5 GB.
+  # A long first download shows as `unhealthy`, and recovers by itself.
+  # On CS2, L4D2 and HL2:DM the TCP port is RCON. Remove it unless a tool
+  # outside the container needs it: rcon-cli does not.
 
   # 7 Days to Die. Native Linux server (Unity), telnet console.
   7dtd-1:
@@ -246,9 +248,9 @@ services:
     ports:
       - "26900:26900/tcp"
       - "26900-26903:26900-26903/udp"
-      # Telnet is RCON for 7DTD. Keep it private: leave the loopback default for
-      # host-side tools, or set SEVENDTD_TELNET_BIND to a stable private host IP
-      # that a containerized IW4MAdmin can reach. Never use a public bind here.
+      # Telnet is RCON for 7DTD, for tools outside the container only. Keep it
+      # private: leave the default, or set SEVENDTD_TELNET_BIND to a private
+      # address of the host. Never a public one.
       - "${SEVENDTD_TELNET_BIND:-127.0.0.1}:8081:8081/tcp"
     volumes:
       - ./7dtd-1:/home/plutainer/app
@@ -261,9 +263,7 @@ services:
       # Optional Steam branch:
       # PLUTAINER_STEAM_BETA: latest_experimental
 
-  # Counter-Strike 2. Source 2. ~67 GB installed — check your disk first.
-  # First start will exceed the health grace period and show `unhealthy`
-  # while it downloads; it recovers on its own.
+  # Counter-Strike 2. Source 2.
   cs2-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: cs2-1
@@ -287,9 +287,6 @@ services:
       # PLUTAINER_START_MAP: de_dust2
 
   # Left 4 Dead 2. Native Linux Source server, Valve RCON.
-  # First start is slow: Valve only offers this app's content depot to Windows,
-  # so Plutainer pulls it as Windows and then overlays the Linux binaries.
-  # ~9.2 GB. See docs/games.md#the-source-games-cs2-l4d2-hl2dm.
   l4d2-1:
     image: ghcr.io/ayymoss/plutainer:latest
     container_name: l4d2-1
@@ -338,7 +335,7 @@ services:
     ports:
       - "27102:27102/udp"
       - "27131:27131/udp"
-      - "127.0.0.1:27015:27015/tcp"
+      - "127.0.0.1:27020:27015/tcp"   # 27015 is taken by l4d2-1 above
     volumes:
       - ./sandstorm-1:/home/plutainer/app
     environment:

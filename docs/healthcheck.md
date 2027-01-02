@@ -2,61 +2,41 @@
 
 ## What "healthy" means
 
-For Call of Duty and SteamCMD games, Plutainer asks the server for its status and requires it to **name a loaded map**. A container is healthy only when the game is genuinely serving — not merely when the process is alive.
+The server answers a status query and **names a loaded map**. So a process that runs without a map is not healthy. Nebula has no such query, so for it a server that listens on its port is enough.
 
-Nebula exposes no unauthenticated status request that names the loaded save, so its strongest non-invasive check is the presence of the game-owned TCP listener.
+The check needs no RCON password. To run it yourself and see the reason:
 
-1. Work out the game and port.
-2. Query it, unauthenticated:
-   - **Call of Duty engines** — Quake3 `getstatus`, falling back to `getinfo`.
-   - **SteamCMD games** — Valve's `A2S_INFO`, the query behind the Steam server browser.
-   - **Nebula** — inspect Linux's TCP listener table for the configured port. This does not connect, produce WebSocket errors, or create a ghost player.
-3. Require a map name where the protocol supplies one; for Nebula, require the listener.
-
-All checks are unauthenticated on purpose. RCON would work for the other families, but it depends on a password, and every seeded config ships that empty — so a perfectly healthy first-run server could never report healthy.
-
-The address is tried as `127.0.0.1` first, then the container's own IP. Source dedicated servers answer only on the latter: an identical A2S query times out on loopback and replies immediately on the container address, with the server healthy throughout.
-
-```
-[OK] Health check passed: Server is responsive on port 4976 (map: zm_buried (via getstatus)).
+```sh
+docker exec <container> ./healthcheck.sh
 ```
 
-**No RCON password required.** The engine answers these queries from the same connectionless handler, in the same server frame loop, that answers RCON `status`, and reports the map from the same cvar — so a stalled server or one that has lost its map fails this check exactly as it would have failed an RCON-based one, by not replying or by replying with no map.
+```
+[OK] Health check passed: t6zm is responsive on port 4976 (map: zm_buried (via getstatus)).
+```
 
-Why both queries: IW5 and T5 only answer `getinfo`; everything else answers `getstatus`, which is preferred because on Black Ops III `getinfo` reports the *lobby's* map rather than the running one.
+It runs once a minute, and three failures in a row make the container `unhealthy`. In the first five minutes failures do not count, and `docker ps` shows `starting`. A download that takes longer, such as that of CS2 (67 GB), shows as `unhealthy` until it is done.
 
-Disable with `PLUTAINER_HEALTHCHECK=false`.
-
-### Start period
-
-The healthcheck allows **five minutes** before failures count, because a first start downloads a lot (IW4x 1–2 GB, Plutonium ~500 MB, 7DTD ~17 GB and CS2 ~67 GB through SteamCMD). During that window `docker ps` shows `starting`. A first CS2 start exceeds five minutes even on a 1 Gbps link, and a first 7DTD start does on a slow one; the container shows `unhealthy` until the download finishes and then recovers on its own. If you use autoheal (below), add it after that first install.
+`PLUTAINER_HEALTHCHECK=false` turns the check off.
 
 ## Restart behaviour
 
-Plutainer separates *your* mistakes from the game's:
+**If a setting is wrong**, such as a missing key or config, the container prints the reason and holds: it stays `Up` and does not restart, so that you can read it. It turns `unhealthy`, and `docker inspect --format '{{json .State.Health}}' <container>` shows the reason too. Fix it, then:
 
-**Configuration errors** — missing `PLUTAINER_CONFIG_FILE`, an unknown `PLUTAINER_GAME`, a v1 volume, a missing Plutonium key. The container prints the reason and then holds in `Up` with `sleep infinity`.
+- if you changed the compose file or `.env`: `docker compose up -d`;
+- if you changed files in the volume: `docker restart <container>`.
 
-No restart loop, no log spam burying the error. The healthcheck reports the hold's own message, so `docker inspect --format '{{json .State.Health}}' <container>` says what is wrong rather than "no map", and the container turns unhealthy once the start period is over.
+**If the game ends**, Plutainer waits 30 seconds and ends the container, and your `restart:` policy starts it again.
 
-After fixing it: `docker compose up -d` if you changed the compose file or `.env` (`docker restart` does not re-read them), `docker restart <container>` if you changed files in the volume.
+**If Black Ops (`t5mp`, `t5sp`) hangs when it quits**, which it often does, Plutainer notices within about half a minute and ends it. The log says `The game was quitting, but hangs`.
 
-**Runtime crashes** — the game exits on its own. Plutainer waits **30 seconds**, then exits with the game's code, letting your `restart:` policy take over. That throttles a crash loop to roughly one restart per 30s instead of hammering.
+**When you stop it** with `docker stop`:
 
-**Black Ops that hangs when it quits.** After `quit`, `t5mp` and `t5sp` often stay running and answer nobody, about every third time in our tests. Plutainer notices within half a minute that the game was quitting, ends it, and goes on as after any other quit. The log then says `The game was quitting, but hangs`. A server that is only slow or loads a map is not ended.
-
-**Stopping.** `docker stop` sends `SIGTERM`, and what happens depends on the game:
-
-- **Call of Duty servers** stop at once (0.2–0.3 s measured), whether running, downloading an update, holding, or waiting out a crash. They have nothing to save.
-- **Games with a world to save** (the SteamCMD games and Nebula) get the signal forwarded, save, and exit. Docker kills them anyway when `stop_grace_period` runs out (10 s by default), so a hung server cannot wedge a stop. Give a large world more time with `stop_grace_period: 90s`.
-
-Nebula is sent `SIGINT`, its documented save-and-exit path, and Plutainer waits for its paired `_lastexit_.dsv` and `_lastexit_.server` files to settle before ending a Wine wrapper that is still stuck after saving.
-
-A compose file that sets `stop_signal` keeps what it sets. `stop_signal: SIGTERM`, as v2 examples had, is now the default and does nothing extra.
+- Call of Duty servers stop at once. They have nothing to save.
+- SteamCMD games and Nebula save first. Docker ends them after 10 seconds if they are not done. For a large world, set `stop_grace_period: 90s`.
 
 ## Auto-restarting unhealthy servers
 
-Docker restarts containers that *exit*; it does nothing about a container that's `Up` but unhealthy. Add [Auto Heal](https://github.com/willfarrell/docker-autoheal):
+Docker restarts a container that ends, but not one that is `unhealthy`. Add [Autoheal](https://github.com/willfarrell/docker-autoheal) for that:
 
 ```yaml
   autoheal:
@@ -68,11 +48,13 @@ Docker restarts containers that *exit*; it does nothing about a container that's
       - /var/run/docker.sock:/var/run/docker.sock
 ```
 
-then label the servers you want watched:
+and label the servers that it should watch:
 
 ```yaml
     labels:
       - autoheal=true
 ```
 
-Be deliberate about pairing this with a *configuration* failure: a held container is unhealthy by design, and autoheal will restart it forever without fixing anything. Read the logs before assuming a restart loop is the game's fault.
+- **Add it after the first start.** It would interrupt a long download again and again.
+- **It also restarts a container that holds** because of a wrong setting, which fixes nothing. If a server keeps restarting, read its log first.
+- **It has access to Docker**, and so to the whole host.

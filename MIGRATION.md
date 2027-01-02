@@ -1,147 +1,79 @@
 # Migration: Plutainer v2 → v3
 
-v3 is `ghcr.io/ayymoss/plutainer:latest` and `:v3`. v2 is frozen at `:v2-final` (and `:v2`).
+**On amd64 there is nothing to do.** Pull `ghcr.io/ayymoss/plutainer:latest` (or `:v3`) and start it with the same compose file. On arm64, stay on `:v2-final`: v3 is for amd64 only.
 
-**Nothing to do on amd64** (on arm64, see the first point under Other changes). Pull the new image and start it with the same compose file: no variable changes, no migration step. On the first start v3:
+On the first start, v3:
 
-- moves your scripts, mods and BOIII Workshop maps out of `runtime/` to `app/scripts`, `app/mods` and `app/usermaps`, leaving a link at each old path so the game (and anything else you pointed there) still finds them; IW4x playlists move into `app/configs/`. Each move is a rename, listed in `app/.plutainer-moves.log`. Details and the cases it leaves alone: [Your scripts, maps and mods](docs/volumes-and-configs.md#your-scripts-maps-and-mods);
-- writes `3` to `app/.plutainer-version` and logs `Upgraded volume layout 2 -> 3`.
+- moves your scripts, mods and BOIII Workshop maps out of `runtime/` to `app/scripts`, `app/mods` and `app/usermaps`, and IW4x playlists to `app/configs/`. It leaves links at the old paths and writes each move to `app/.plutainer-moves.log`. [What it leaves alone](docs/volumes-and-configs.md#your-scripts-maps-and-mods);
+- logs `Upgraded volume layout 2 -> 3`.
+
+To see beforehand what it will move, with your own game, paths and, if you have one, `-e PLUTAINER_MOD=...`:
+
+```bash
+docker run --rm \
+  -e PLUTAINER_GAME=t6zm \
+  -v /path/to/game-files:/home/plutainer/gamefiles:ro \
+  -v ./t6zm-1:/home/plutainer/app \
+  --entrypoint /home/plutainer/.plutainer/migrate-v2-to-v3.sh \
+  ghcr.io/ayymoss/plutainer:v3 --dry-run
+```
 
 Other changes:
 
-- **amd64 only.** On arm64, pin `ghcr.io/ayymoss/plutainer:v2-final`; an auto-updater pulling `:latest` there fails to pull and keeps the old container running.
-- **`docker stop` sends SIGTERM**, so 7 Days to Die, Insurgency: Sandstorm and Nebula save on stop without `stop_signal: SIGTERM` in compose (the line is harmless if you keep it). CoD servers still stop at once.
-- **`app/logs/` holds hardlinks** instead of symlinks, so a sidecar can mount the whole `logs/` directory. Mounting single files, as before, keeps working.
-- **On/off variables accept more spellings.** `true/false`, `1/0`, `yes/no` and `on/off`, in any case. v2 acted only on the exact word, so a value such as `PLUTAINER_AUTO_UPDATE: "0"` that v2 ignored now takes effect. A value Plutainer doesn't recognise, or an unknown `PLUTAINER_*` name, is reported as a `[WARN]` at start-up.
+- **`docker stop` lets 7 Days to Die, Sandstorm and Nebula save** without `stop_signal: SIGTERM` in the compose file. The line does no harm.
+- **`app/logs/` has hardlinks**, so another container can mount the whole folder. Mounting single files still works.
+- **On/off settings accept more:** `true`/`false`, `1`/`0`, `yes`/`no` and `on`/`off`. So `PLUTAINER_AUTO_UPDATE: "0"`, which v2 ignored, now has an effect. A value or `PLUTAINER_*` name that Plutainer does not know gives a `[WARN]` at startup.
 
-To preview what the first start will move:
-
-```bash
-docker run --rm -e PLUTAINER_GAME=<game> [-e PLUTAINER_MOD=...]   -v <gamefiles>:/home/plutainer/gamefiles:ro -v <app volume>:/home/plutainer/app   --entrypoint /home/plutainer/.plutainer/migrate-v2-to-v3.sh ghcr.io/ayymoss/plutainer:v3 --dry-run
-```
-
-**Rolling back:** set the image to `ghcr.io/ayymoss/plutainer:v2-final`. It runs a v3 volume as it is, through the links. Two limits: v2 builds older than `:v2-final` refuse a v3 volume, and on BOIII a map that exists only in `app/usermaps` is not seen by v2 until you return to v3.
-
-**Coming from v1:** run the v1 migration below with the current image, then start normally; v3 finishes the upgrade itself.
+**Rolling back:** set the image to `ghcr.io/ayymoss/plutainer:v2-final`, which runs a v3 volume as it is. Older v2 builds refuse it. On BOIII, v2 does not see maps that are only in `app/usermaps`; they are there again when you return to v3.
 
 ---
 
 # Migration: Plutainer v1 → v2
 
-Plutainer v2 was published as `ghcr.io/ayymoss/plutainer:latest` at the time; it is now frozen at `:v2-final` (and `:v2`). The previous v1 image is frozen at `ghcr.io/ayymoss/plutainer:v1-final` and `:v1`.
+Do this with the current image. Its first start then goes on to v3 by itself.
 
-This page covers everything you need to migrate an existing v1 deployment.
-
-If you do not want to migrate right now, [pin v1-final](#path-a--stay-on-v1) instead and come back when you are ready. v1-final will continue to start, but it shows a deprecation banner every time and receives no further updates.
-
----
-
-## What changed?
-
-1. **Unified environment variables.** The old `PLUTO_*`, `IW4X_*`, and `ALTER_*` prefixes are gone. Everything is now `PLUTAINER_*` and game family is derived from `PLUTAINER_GAME`.
-2. **New volume layout** inside `/home/plutainer/app/`:
-   ```
-   v1 layout                    v2 layout
-   ─────────                    ─────────
-   app/gamefiles/               app/configs/        ← your *.cfg files (flat)
-   app/plutonium/               app/runtime/gamefiles/
-   app/logs/                    app/runtime/plutonium/
-                                app/logs/           ← stable symlinks to active logs
-                                .plutainer-version  ← layout marker (contains "2")
-   ```
-   You now edit configs in one flat `app/configs/` directory. The entrypoint places relative symlinks from there into wherever the game engine expects them, so a single edit reaches both the engine path and any mod path.
-3. **`app/logs/`** is now maintained by `log-watcher.sh` — every `*.log` under `app/` is surfaced as a stable relative symlink in this directory, so sidecars (IW4MAdmin) can read from one predictable path regardless of which mod dir the game is writing to.
-
----
+v1 used other variable names and another volume layout, so v2 and later refuse to start with either, and list what they found.
 
 ## Path A — Stay on v1
 
-```yaml
-# docker-compose.yml
-services:
-  myserver:
-    image: ghcr.io/ayymoss/plutainer:v1-final   # was: :latest
-    # ... everything else stays as-is
-```
+Set the image to `ghcr.io/ayymoss/plutainer:v1-final` and run `docker compose up -d`. Everything else stays as it is. It gets no more updates, and says so at every start.
 
-Then:
+## Path B — Migrate
 
-```bash
-docker compose pull
-docker compose up -d
-```
-
-A deprecation banner appears in `docker logs` on every start. The server otherwise runs unchanged.
-
----
-
-## Path B — Migrate to v2
-
-### Step 1 — Stop the container
+### Step 1 — Stop the container and back up
 
 ```bash
 docker compose down
+cp -a ./t6zm-1 ./t6zm-1.v1
 ```
 
-### Step 2 — Migrate the volume layout
+Use your own folder: the one that your compose file mounts at `/home/plutainer/app`. You need the copy if you want to go back.
 
-Run the bundled migration tool against your existing volume. The tool moves files in place, replacing engine-path config files with relative symlinks back into the new `app/configs/` tree. **No data is deleted.**
+### Step 2 — Migrate the volume
 
 ```bash
 docker run --rm \
-  -v <YOUR_APP_VOLUME>:/home/plutainer/app \
+  -v ./t6zm-1:/home/plutainer/app \
   --entrypoint /home/plutainer/.plutainer/migrate-v1-to-v2.sh \
   ghcr.io/ayymoss/plutainer:latest
 ```
 
-`<YOUR_APP_VOLUME>` is whatever host path is bound to `/home/plutainer/app` in your compose. For a directory-style mount like `./t6zm-1:/home/plutainer/app`, that is `./t6zm-1`.
+Add `--dry-run` at the end to only see what it would do. It deletes none of your files, except for old entries in `app/logs/`. Afterwards:
 
-**Preview first** by appending `--dry-run` — the tool prints every move it would make without touching the filesystem.
+- your `*.cfg` files are in `app/configs/`, with links at their old places;
+- `app/gamefiles/` and `app/plutonium/` are in `app/runtime/`.
 
-After the tool runs, your volume contains:
-- `app/configs/<your *.cfg>` (real files, moved from old engine paths)
-- Symlinks from the old engine paths back into `app/configs/` so the game still finds them
-- `app/.plutainer-version` containing `2`
-- `app/runtime/gamefiles/`, `app/runtime/plutonium/` (your old `app/gamefiles/`, `app/plutonium/` moved here)
+### Step 3 — Change the compose file
 
-### Step 3 — Rename your environment variables
+Set the image to `ghcr.io/ayymoss/plutainer:latest`, and rename the variables. All three old prefixes become `PLUTAINER_`:
 
-Anything not listed in this table keeps its old name (notably `PLUTO_SERVER_KEY`, `PLUTO_MAX_CLIENTS`, `IW4X_NET_LOG_IP` — these are unchanged).
-
-| v1 name              | v2 name                            |
-| -------------------- | ---------------------------------- |
-| `PLUTO_GAME`         | `PLUTAINER_GAME`                   |
-| `PLUTO_CONFIG_FILE`  | `PLUTAINER_CONFIG_FILE`            |
-| `PLUTO_PORT`         | `PLUTAINER_PORT`                   |
-| `PLUTO_HEALTHCHECK`  | `PLUTAINER_HEALTHCHECK`            |
-| `PLUTO_MOD`          | `PLUTAINER_MOD`                    |
-| `PLUTO_SKIP_SEED`    | `PLUTAINER_SKIP_SEED`              |
-| `PLUTO_AUTO_UPDATE`  | `PLUTAINER_AUTO_UPDATE`            |
-| `PLUTO_SERVER_NAME`  | `PLUTAINER_SERVER_NAME`            |
-| `PLUTO_EXTRA_ARGS`   | `PLUTAINER_EXTRA_ARGS`             |
-| `IW4X_GAME`          | `PLUTAINER_GAME=iw4x`              |
-| `IW4X_CONFIG_FILE`   | `PLUTAINER_CONFIG_FILE`            |
-| `IW4X_PORT`          | `PLUTAINER_PORT`                   |
-| `IW4X_HEALTHCHECK`   | `PLUTAINER_HEALTHCHECK`            |
-| `IW4X_MOD`           | `PLUTAINER_MOD`                    |
-| `IW4X_AUTO_UPDATE`   | `PLUTAINER_AUTO_UPDATE`            |
-| `IW4X_SERVER_NAME`   | `PLUTAINER_SERVER_NAME`            |
-| `IW4X_EXTRA_ARGS`    | `PLUTAINER_EXTRA_ARGS`             |
-| `ALTER_GAME`         | `PLUTAINER_GAME` (now `boiii`)     |
-| `ALTER_CONFIG_FILE`  | `PLUTAINER_CONFIG_FILE`            |
-| `ALTER_PORT`         | `PLUTAINER_PORT`                   |
-| `ALTER_HEALTHCHECK`  | `PLUTAINER_HEALTHCHECK`            |
-| `ALTER_MOD`          | `PLUTAINER_MOD`                    |
-| `ALTER_SKIP_SEED`    | `PLUTAINER_SKIP_SEED`              |
-| `ALTER_AUTO_UPDATE`  | `PLUTAINER_AUTO_UPDATE`            |
-| `ALTER_SERVER_NAME`  | `PLUTAINER_SERVER_NAME`            |
-| `ALTER_EXTRA_ARGS`   | `PLUTAINER_EXTRA_ARGS`             |
-
-Update the `image:` line in your compose:
-
-```yaml
-image: ghcr.io/ayymoss/plutainer:latest
-```
+| v1 | Now |
+| --- | --- |
+| `PLUTO_GAME` | `PLUTAINER_GAME`, same value |
+| `IW4X_GAME` | `PLUTAINER_GAME: iw4x` |
+| `ALTER_GAME` | `PLUTAINER_GAME: boiii` |
+| `PLUTO_`, `IW4X_` or `ALTER_` with `CONFIG_FILE`, `PORT`, `HEALTHCHECK`, `MOD`, `SKIP_SEED`, `AUTO_UPDATE`, `SERVER_NAME` or `EXTRA_ARGS` | `PLUTAINER_` with the same ending, e.g. `PLUTAINER_CONFIG_FILE` |
+| `PLUTO_SERVER_KEY`, `PLUTO_MAX_CLIENTS`, `IW4X_NET_LOG_IP` | unchanged |
 
 ### Step 4 — Start
 
@@ -150,34 +82,16 @@ docker compose up -d
 docker compose logs -f
 ```
 
-You should see a fresh boot ending in `Starting Plutonium <game> Server: ...` (or the equivalent for IW4x, BOIII and CoD4x) followed by the game process. Healthcheck flips to `healthy` once the server answers a status query with a map loaded.
+The log ends with `[INFO] Starting ...` and the game's own output. The container turns `healthy` once a map is loaded. If not, see [Troubleshooting](docs/troubleshooting.md).
 
----
+## Rolling back to v1
 
-## Troubleshooting
+Put back the copy from step 1, and the old compose file with the image `ghcr.io/ayymoss/plutainer:v1-final`:
 
-**Container holds with a v1 deployment refusal block.**
-You started v2 against either a v1 volume, v1 env vars, or both. The block lists exactly what was detected. Fix what it lists, then `docker compose up -d`. The container does not restart-loop — it stays `Up` with `sleep infinity` so you can read the message in `docker logs`.
-
-**Container holds with "Config file not found".**
-Your `PLUTAINER_CONFIG_FILE` does not match a file in `app/configs/`. The block prints a case-insensitive hint (`Did you mean: ...?`) — filenames on Linux are case-sensitive.
-
-**RCON / healthcheck warns "Could not parse rcon_password".**
-The parser accepts `set rcon_password "..."`, `seta rcon_password '...'`, unquoted values, and the bare `rcon_password "..."` form. It strips `//` line comments. Do **not** set `rcon_password` via `PLUTAINER_EXTRA_ARGS` — it cannot be read back.
-
-**I want the old behaviour where I edit configs directly in the engine path.**
-Set `PLUTAINER_USE_RAW_CONFIGS=true`. The fan-out symlinks are skipped and the engine path becomes the source of truth.
-
----
-
-## Rolling back
-
-If something goes wrong, you can return to v1 immediately:
-
-```yaml
-image: ghcr.io/ayymoss/plutainer:v1-final
+```bash
+docker compose down
+mv ./t6zm-1 ./t6zm-1.v3 && mv ./t6zm-1.v1 ./t6zm-1
+docker compose up -d
 ```
 
-`docker compose up -d`. The v2 migration tool only moved files inside the bind-mounted volume — it did not delete anything. v1-final will read the v1 layout it remembers, ignore the new `app/configs/` and `app/runtime/` dirs, and start as before.
-
-If you need to fully restore the pre-migration state (so the dirs from v2 are removed), back up first and then `mv` the contents of `app/runtime/gamefiles/` back to `app/gamefiles/` and `app/runtime/plutonium/` back to `app/plutonium/`. Symlinks at engine paths can be replaced with the real files from `app/configs/`. Most users will not need this.
+v1 does not find its files in a migrated volume, so changing only the image is not enough.

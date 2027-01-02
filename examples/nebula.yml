@@ -10,8 +10,7 @@ services:
     container_name: nebula-1
     restart: unless-stopped
 
-    # Lets Plutainer invoke Nebula's Ctrl+C save-and-exit path. Docker still
-    # force-kills the process when the grace period expires.
+    # Time to save the world on a stop. Docker ends it after that.
     stop_grace_period: 90s
 
     ports:

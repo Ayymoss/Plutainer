@@ -1,19 +1,18 @@
 # Game servers plus an IW4MAdmin sidecar.
 #
-# Three things make this work, and all three are easy to miss:
+# Not for servers behind Plulocity, which IW4MAdmin reaches through the proxy.
+# See docs/iw4madmin.md, also for the rest of this.
 #
-#   1. Every server has an RCON password (IW4MAdmin authenticates with it).
-#   2. IW4MAdmin mounts each server's logs/ directory. Plutainer keeps a
-#      hardlink to the live log there, which IW4MAdmin reads like any file,
-#      and which follows a PLUTAINER_MOD switch. (Before v3 these were
-#      symlinks, which IW4MAdmin silently never reads; on :v2-final mount the
-#      log file instead.) See docs/iw4madmin.md.
-#   3. depends_on: service_healthy — IW4MAdmin aborts startup if a configured
-#      server doesn't answer, and IW4x can take minutes to download on a
-#      first run.
+# It needs all three of these:
 #
-# On T5/T6, Plutainer whitelists the Docker gateway for RCON automatically.
-# See docs/iw4madmin.md.
+#   1. Every server has an RCON password.
+#   2. IW4MAdmin mounts each server's logs/ directory. (On :v2-final, mount the
+#      log file instead.)
+#   3. depends_on: service_healthy, as IW4MAdmin ends if a server does not
+#      answer when it starts.
+#
+# Before you start it, create IW4MAdmin/Configuration/IW4MAdminSettings.json
+# (see the end of this file), and each server's folder, writable for user 1000.
 
 x-plutainer: &plutainer
   image: ghcr.io/ayymoss/plutainer:latest
@@ -64,8 +63,7 @@ services:
       - ./IW4MAdmin/Localization:/app/Localization
       - ./IW4MAdmin/Database:/app/Database
       - ./IW4MAdmin/Log:/app/Log
-      # Each server's logs/ directory, read-only. ManualLogPath (below) names
-      # the log inside it. depends_on makes sure the log exists first.
+      # Each server's logs/ directory. ManualLogPath (below) names the log in it.
       - ./t6zm-1/logs:/gamelogs/t6zm-1/logs:ro
       - ./cod4x-1/logs:/gamelogs/cod4x-1/logs:ro
     depends_on:
@@ -81,9 +79,8 @@ networks:
   iw4m-net:
     driver: bridge
 
-# IW4MAdmin needs Configuration/IW4MAdminSettings.json to exist before it will
-# start. Server entries look like this — address servers by your host IP and
-# published port. Parser names per game are in docs/iw4madmin.md.
+# IW4MAdmin/Configuration/IW4MAdminSettings.json, with your host's IP and the
+# published ports. Parser names per game are in docs/iw4madmin.md.
 #
 #   {
 #     "Servers": [

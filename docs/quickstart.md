@@ -1,35 +1,33 @@
 # Quickstart
 
-Getting one server running, start to finish. Budget ten minutes, most of it waiting for downloads.
+One running server, start to finish. This sets up Black Ops II zombies; [step 2](#2-write-the-compose-file) says what to change for another game.
 
 ## Before you start
 
-You need three things:
+You need:
 
-1. **Docker and Docker Compose** on an x86_64 (amd64) Linux host. On arm64, see [Architecture support](games.md#architecture-support).
-2. **The base game files**, which you must own — for the Call of Duty engines and Dyson Sphere Program/Nebula. The SteamCMD games install themselves and need no gamefiles mount. What exactly each game needs is in [Games](games.md).
-3. **A server key or token**, depending on the game:
-   - **T4, T5, T6, IW5** need a Plutonium server key, free from <https://platform.plutonium.pw/serverkeys>. The server will not start without one.
-   - **CoD4x** needs a masterserver token from <http://cod4master.cod4x.ovh> to be listed in the server browser. It runs without one, but nobody will find it.
-   - **IW4x, BOIII, CoD1, United Offensive, CoD2, Nebula and the SteamCMD games** need no key or token. Nebula's
-     headless Steam API compatibility layer is built into the image; do not put
-     Steam credentials in the container.
+1. **An x86_64 (amd64) Linux host with Docker and Docker Compose.** On arm64, see [Architecture support](games.md#architecture-support).
+2. **The game's files**, from a copy you own. Nothing is needed for 7 Days to Die, CS2, L4D2, HL2:DM and Sandstorm, which install themselves. [What each game needs](games.md#what-goes-in-the-gamefiles-mount).
+3. **A key**, for some games:
+   - **T4, T5, T6 and IW5:** a Plutonium server key, free from <https://platform.plutonium.pw/serverkeys>. The server does not start without one.
+   - **CoD4x, CS2 and Sandstorm:** a token, only to appear in the server browser. [Which one](games.md#at-a-glance).
+   - **All others:** none.
 
-## 1. Put the game files somewhere
+## 1. Make the folders
 
-Anywhere on the host. They're mounted read-only, so they can be shared by as many servers as you like:
+Put the game files anywhere on the host, such as `/opt/game-files/T6ServerFiles`, so that `zone/` is directly inside. Then make a folder for your servers, with one inside it for this server:
 
-```
-/opt/game-files/
-  T6ServerFiles/
-  IW4xServerFiles/
+```sh
+mkdir -p ~/servers/t6zm-1
+cd ~/servers
+sudo chown 1000:1000 t6zm-1
 ```
 
-Skip this step for the SteamCMD games (`7dtd`, `cs2`, `l4d2`, `hl2dm`, `sandstorm`). For Nebula, use the root of your Dyson Sphere Program installation, with `DSPGAME.exe` directly inside it.
+The container runs as user `1000` and must be able to write there. If you leave this out, Docker creates the folder as root and the server does not start.
 
-## 2. Write a compose file
+## 2. Write the compose file
 
-Pick your game's example from [`examples/`](../examples/), or start from this one:
+Save this as `docker-compose.yml` in `~/servers`, and correct the path to your game files:
 
 ```yaml
 services:
@@ -49,23 +47,16 @@ services:
       PLUTAINER_RCON_PASSWORD: ${T6ZM_RCON}
 ```
 
-Four settings matter:
-
-| | |
-| --- | --- |
-| `PLUTAINER_GAME` | Which game. [Full list](games.md) |
-| `PLUTAINER_CONFIG_FILE` | Which config to run. Optional for most games: each has a default seeded config ([names per game](games.md)). `t4sp` and `boiii` need it, because each serves two modes |
-| the gamefiles mount | Your base game files, read-only (not used by the SteamCMD games) |
-| the app mount | Where server data, configs and logs live |
-
-Put the key in a `.env` file next to your compose file so it stays out of the compose:
+Put the secrets in a file named `.env` next to it:
 
 ```
 T6ZM_KEY=your-key-here
 T6ZM_RCON=pick-a-long-random-password
 ```
 
-The RCON password is what lets you (and tools like IW4MAdmin) run commands on the server. Leave the line out of the compose entirely if you don't want remote commands.
+The RCON password lets you and your admin tools send commands to the server. Without one, RCON is off.
+
+**For another game**, copy its block from [`examples/per-game.yml`](../examples/per-game.yml) instead.
 
 ## 3. Start it
 
@@ -74,49 +65,36 @@ docker compose up -d
 docker compose logs -f
 ```
 
-**First start takes a while.** Plutonium downloads ~500 MB, so a few minutes is normal; other games vary from under a minute to much longer (see [Games](games.md) for yours). The healthcheck allows five minutes before it starts judging.
+The first start downloads about 500 MB for Plutonium. Other games download [between nothing and 67 GB](troubleshooting.md#first-start-is-taking-forever). Press Ctrl+C to leave the log; the server keeps running.
 
-## 4. Check it worked
+## 4. Check it
 
 ```sh
 docker ps
+docker exec t6zm-1 rcon-cli status
 ```
 
-`healthy` means the server answered a status query and reported a loaded map — it's genuinely up, not just running. If it says `unhealthy` or never leaves `starting`, go to [Troubleshooting](troubleshooting.md).
+`healthy` means that the server answers and has a map loaded. It can say `starting` for the first minutes. The second command shows the map and the players.
 
-## 5. Edit your config
+Anything else? The reason is usually the first `[ERROR]` line in `docker logs t6zm-1`. Look it up in [Troubleshooting](troubleshooting.md).
 
-Everything is in one folder, whatever the game:
+Players from outside need the UDP port open in your firewall, and forwarded if you are behind a router.
+
+## 5. Edit the config
 
 ```sh
-nano ./t6zm-1/configs/dedicated_zm.cfg
+nano t6zm-1/configs/dedicated_zm.cfg
 docker restart t6zm-1
 ```
 
-Plutainer symlinks that file to wherever the engine expects it, so you never go hunting through `runtime/`. Details in [Volumes & configs](volumes-and-configs.md).
+Your configs are in `configs/`, the live logs in `logs/`, and your own scripts and mods go in `scripts/` and `mods/`. Leave `runtime/` alone. [More about the folders](volumes-and-configs.md).
 
-## What you get
-
-```
-t6zm-1/
-  configs/          ← edit your *.cfg here
-  logs/             ← a stable link to each live log
-  runtime/          ← game files, binaries, engine state (leave alone)
-```
+After a change to `docker-compose.yml` or `.env`, run `docker compose up -d` instead: `docker restart` does not read them again.
 
 ## Next steps
 
-- **Send commands to the server** → [RCON](rcon.md). Set `PLUTAINER_RCON_PASSWORD` first; it's empty by default so RCON is off.
-- **Add an admin tool** → [IW4MAdmin](iw4madmin.md)
-- **Run several servers** → [`examples/multi-server.yml`](../examples/multi-server.yml). Each needs its own port and its own app directory; the gamefiles mount can be shared.
-- **Restart servers automatically when they die** → [Healthcheck & restarts](healthcheck.md)
-
-## A note on permissions
-
-The container runs as UID `1000`. If you create the app directory as root, the container may not be able to write to it:
-
-```sh
-sudo chown -R 1000:1000 ./t6zm-1
-```
-
-Most desktop Linux users are already UID 1000 and never hit this. If the logs say `Permission denied` while creating `configs`, `logs` or `runtime`, this is why.
+- **Run more servers:** [`examples/multi-server.yml`](../examples/multi-server.yml). Each needs its own port and app folder. They can share the game files.
+- **Send commands:** [RCON](rcon.md)
+- **Add an admin tool:** [IW4MAdmin](iw4madmin.md)
+- **Restart a server that hangs:** [Healthcheck & restarts](healthcheck.md#auto-restarting-unhealthy-servers)
+- **Change a setting:** [Configuration](configuration.md)
